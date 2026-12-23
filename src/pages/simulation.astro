@@ -1,0 +1,119 @@
+---
+import '../simulation.css';
+
+const groups = [
+  {
+    title: '初期条件',
+    fields: [
+      ['peri', '周辺の初期細胞数', 20, 0, 10000, 1],
+      ['tumor', '腫瘍内の初期細胞数', 5, 0, 10000, 1],
+      ['capacity', '腫瘍内の収容力（細胞数）', 250, 1, 10000, 1],
+    ],
+  },
+  {
+    title: 'イベントの率',
+    fields: [
+      ['recruit', '周辺への流入（細胞 / 日）', 8, 0, 500, 'any'],
+      ['migrate', '腫瘍内への移動（/ 細胞 / 日）', 0.18, 0, 10, 'any'],
+      ['divide', '腫瘍内での増殖（/ 細胞 / 日）', 0.32, 0, 10, 'any'],
+      ['death', '自然消失（/ 細胞 / 日）', 0.12, 0, 10, 'any'],
+    ],
+  },
+  {
+    title: '実行条件',
+    fields: [
+      ['days', '観察期間（日）', 30, 1, 365, 1],
+      ['replicates', '反復数', 50, 1, 200, 1],
+      ['seed', '乱数シード', 42, 0, 4294967295, 1],
+    ],
+  },
+];
+---
+<!doctype html>
+<html lang="ja">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>免疫細胞の腫瘍浸潤シミュレーション | TITAN</title>
+</head>
+<body>
+<header class="flex flex-wrap items-center gap-3 bg-slate-900 text-white">
+  <a href="/">← TITAN 画像ビューア</a>
+  <a href="/rna/">RNA 発現解析</a>
+  <span class="ml-auto rounded-md bg-teal-900 px-2 py-1 text-xs text-teal-100">研究用</span>
+</header>
+<main>
+  <h1>免疫細胞の腫瘍浸潤シミュレーション</h1>
+  <p class="intro">免疫細胞が腫瘍周辺に流入し、腫瘍内へ移動した後に増殖・消失する過程を、個体ベースの Gillespie 法で計算します。</p>
+  <div class="grid gap-5 lg:grid-cols-[minmax(340px,2fr)_3fr]">
+    <form id="simulationForm" class="panel">
+      <h2>シミュレーション設定</h2>
+      <p class="note">初期値と率はモデルを試すための例です。実測値や臨床データによる推定値ではありません。</p>
+      <label>細胞種
+        <select name="cell">
+          <option value="T">T 細胞</option>
+          <option value="B">B 細胞</option>
+          <option value="NK">NK 細胞</option>
+        </select>
+      </label>
+      <small>細胞種は結果のラベルに使います。細胞種別の率は入力欄で指定してください。</small>
+      {groups.map(({title, fields}) => (
+        <fieldset>
+          <legend>{title}</legend>
+          <div class="grid grid-cols-2 gap-x-3">
+            {fields.map(([name, label, value, min, max, step]) => (
+              <label>{label}
+                <input name={name} type="number" value={value} min={min} max={max} step={step} required>
+              </label>
+            ))}
+          </div>
+        </fieldset>
+      ))}
+      <div class="mt-5 flex flex-wrap gap-2">
+        <button class="primary grow" type="submit" id="runSimulation">シミュレーションを実行</button>
+        <button type="button" id="stopSimulation" disabled>中止</button>
+      </div>
+      <p id="simulationStatus" class="status" role="status"></p>
+    </form>
+    <div class="flex min-w-0 flex-col gap-5">
+      <section class="panel">
+        <h2>細胞数の推移</h2>
+        <p id="simulationPlaceholder" class="placeholder">設定を入力してシミュレーションを実行すると、ここに結果が表示されます。</p>
+        <div id="simulationResults" hidden>
+          <div class="flex flex-wrap items-end justify-between gap-2">
+            <p id="simulationResultTitle" class="note"></p>
+            <label for="simulationSeries">表示する区画
+              <select id="simulationSeries">
+                <option value="both">両方</option>
+                <option value="peri">腫瘍周辺</option>
+                <option value="tumor">腫瘍内</option>
+              </select>
+            </label>
+          </div>
+          <canvas id="simulationChart" role="img" aria-label="腫瘍周辺と腫瘍内の細胞数の推移" aria-describedby="simulationChartNote"></canvas>
+          <div id="simulationLegend" class="flex flex-wrap gap-4"></div>
+          <p id="simulationChartNote" class="note">実線は中央値、帯は各時点の反復間の 10–90 パーセンタイルです。</p>
+          <table>
+            <caption>観察終了時の細胞数</caption>
+            <thead><tr><th scope="col">区画</th><th scope="col">中央値</th><th scope="col">10–90 パーセンタイル</th></tr></thead>
+            <tbody>
+              <tr><th scope="row">腫瘍周辺</th><td id="summary-peri-median"></td><td id="summary-peri-range"></td></tr>
+              <tr><th scope="row">腫瘍内</th><td id="summary-tumor-median"></td><td id="summary-tumor-range"></td></tr>
+            </tbody>
+          </table>
+          <button type="button" id="simulationDownload" class="mt-4">全反復の時系列を保存（CSV）</button>
+        </div>
+      </section>
+      <section class="panel model">
+        <h2>モデルの前提</h2>
+        <p>腫瘍周辺と腫瘍内を二つの区画として扱います。流入は周辺に 1 細胞を加え、移動は周辺の 1 細胞を腫瘍内に移します。腫瘍内では 1 細胞ずつ増殖します。両区画で自然消失が起こります。</p>
+        <p>腫瘍内の各細胞には、自然消失率に加えて「増殖率 × 腫瘍内の細胞数 ÷ 収容力」の密度依存消失率を適用します。各イベントの待ち時間は、その時点の全イベント率の合計から求めます。</p>
+        <p>開始時と終了時を含む等間隔の 101 時点で細胞数を記録します。計算はブラウザ内で行われます。</p>
+        <a href="https://github.com/petadimensionlab/i-based-gillespe-mojo/blob/95bf6a57f94ef2768965500397cefdf7d53b7f8e/logistic.mojo">参考実装の確率的ロジスティックモデル ↗</a>
+      </section>
+    </div>
+  </div>
+</main>
+<script type="module" is:inline src="/static/simulation.js"></script>
+</body>
+</html>

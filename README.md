@@ -1,0 +1,133 @@
+# TITAN WSI Chat
+
+[日本語](#日本語) · [English](#english) · [操作ガイド HTML](public/static/guide.html) · [Cloudflare](CLOUDFLARE.md) · [GigaTIME / RNA-seq 調査](RESEARCH.md)
+
+[実装計画・検証範囲](IMPLEMENTATION.md) · [RNA / CellGemma](#rna-and-cellgemma)
+
+## 日本語
+
+既存の TITAN 解析結果を読み、病理スライドを拡大しながら質問できる研究用アプリです。Astro と Tailwind CSS の画面を Flask / Waitress から配信します。OpenSeadragon で画像を表示します。TITAN の学習や再推論は行いません。
+
+### 最初の起動 / Quick start
+
+macOS または Linux、Python 3.12、Node.js 24 最新版を推奨します。初回の依存関係の取得はオンラインで行います。Use current Node.js 24 and Python 3.12. Install dependencies online once.
+
+```sh
+git clone https://github.com/petadimensionlab/titan-wsi-chat.git
+cd titan-wsi-chat
+python3.12 -m venv .venv
+.venv/bin/python -m pip install -r requirements.txt
+npm ci
+npm run build
+./run_viewer.sh --demo
+```
+
+[ビューア](http://127.0.0.1:8700/) で synthetic.svs を選択し、「オフライン（定型）」で「解析結果を要約して」を押します。デモは画像、予測値、マーカーを一時ディレクトリに合成します。実データは同梱しません。「使い方」で初心者向けガイドを開けます。
+
+### 機能
+
+- 「チャット」はスライドのパッチ数、対応する予測スコア、組織指標、直近の解析集計を参照します。通常は質問、直近最大 6 メッセージ、許可した指標のみをローカルモデルに渡します。定型モードでは LLM を呼びません。
+- 「範囲を指定」で画像を囲み「選択範囲を解析」を押します。「CONCH 腫瘍を解析」は LUAD / LUSC パッチのうち最大 32 枚を座標順の等間隔区間から抽出します。上限は合計 4,194,304 px、手動矩形は一辺 4096 px まで。両軸の MPP が 0.1〜1.0 µm/px の画像に対応します。
+- H&E で固定の色・形状条件に合う 12〜80 µm² の小型濃染核候補を表示します。面積は背景込みです。境界をまたぐ核は除外します。**臨床精度は未検証です。免疫細胞の同定、浸潤の確定、診断には使えません。**
+- 「免疫知識」は [Immune Knowledge Graph](https://github.com/KChen-lab/immune-knowledgegraph.github.io) の data をローカル検索します。親階層から同名のチェックアウトを探します。別の場所では TITAN_KG_DIR に data の絶対パスを指定します。検索はオフライン、PMID を開くときだけ外部接続します。[マーカー CSV と研究設計](RESEARCH.md)を参照してください。
+- 「解析結果」で数値要約を DOCX、XLSX、CSV、PDF、MP3、編集可能な PPTX、ナレーション付き MP4 に保存できます。元画像、会話、症例名は出力しません。音声と動画には FFmpeg が必要です。macOS は say の Kyoko、それ以外はローカル Irodori（127.0.0.1 の 8088 番）を使用します。TITAN_TTS=irodori で切替可能です。動画で日本語フォントを自動検出できない場合は TITAN_FONT にフォントファイルの絶対パスを指定します。
+
+### ローカルモデル / Local models
+
+Ollama を同じ PC で起動し、使うモデルだけを事前取得してください。例は `ollama pull qwen3-vl:8b` です。画像を囲み、モデルを選び「今回のみ選択画像をローカル LLM に添付」をオンにすると、長辺最大 1024 px の JPEG を送信します。診断性能を検証済みのモデルではありません。
+
+| PC | RAM / unified memory 目安 | [Qwen3-VL](https://ollama.com/library/qwen3-vl) | 用途 / Use |
+|---|---|---|---|
+| 低 / Low | 8–12 GB | qwen3-vl:2b | 色や配置の短い説明 / Short descriptions |
+| 中 / Mid | 16–24 GB | qwen3-vl:8b | 画像と指標の説明 / Image and metric discussion |
+| 高 / High | 48 GB+ | qwen3-vl:32b | 詳しい質問 / Detailed questions |
+
+量子化モデルと短い文脈を想定した概算です。GPU、画像サイズ、同時利用で変動します。既定の文章モデルは qwen3:4b、画像は gemma4:e4b です。TITAN_LLM_MODEL は既定の文章モデル、TITAN_LLM_URL は OpenAI 互換の HTTP 接続先（既定 http://127.0.0.1:11434/v1 ）です。ループバックのみ対応します。外部転送のないサーバーとローカル重みを使い、Ollama 側で OLLAMA_NO_CLOUD=1 を設定してください。質問に識別情報を含めないでください。
+
+### 手元のデータ / Local data
+
+```sh
+TITAN_ROOT=/absolute/path/to/private-root ./run_viewer.sh
+```
+
+TITAN_ROOT は既定でリポジトリの親です。リポジトリ外の専用フォルダを推奨します。データを更新したら再起動します。Use a dedicated private root outside Git. Restart after changing files.
+
+| Relative path | 内容 / Meaning |
+|---|---|
+| data/ | OpenSlide 対応 NDPI, SVS, TIFF / supported slides |
+| results/summary.csv | filename, n_patches, pred, pred_scores (LUAD:0.7\|LUSC:0.3), label, status |
+| results/&lt;key&gt;.h5 | coords (N×2 level-0), coords.attrs.patch_size_level0 (default 512), features (N×D) |
+| results/conch_zeroshot/ | classes.json, slide_metrics.csv (stem key) |
+| .viewer_cache/conch_results.npz | stems, counts, labels (class indices in H5 order), optional ids |
+| results/tissue_analysis/ | cluster_table.json, slide_metrics.csv. Overlay needs .viewer_cache/tissue_clusters.npz |
+| results/markers/&lt;key&gt;.csv | Optional aligned cell records / 座標登録済みマーカー |
+
+キーは拡張子を除き空白をアンダースコアに変えた名前です。画像のみ、集計のみでも利用できます。複数コホートではルート直下の cohorts.json に `[{"name":"Study","data_dir":"data/Study","results_dir":"results/Study_TITAN"}]` の形式で指定します。結果フォルダ末尾名は重複を避け、CONCH キャッシュ名は conch_Study_TITAN.npz のように変更します。分類順と H5 座標順は必ず照合してください。組織クラスタは最初の該当コホートのみ対応します。サムネイルや特徴量キャッシュも機密データとして保護してください。
+
+### Open WebUI（任意 / optional）
+
+同じ PC でネイティブ起動した [Open WebUI](https://docs.openwebui.com/) に、OpenAI 互換の接続を追加できます。信頼できる単一利用者向けです。次のキーはパスワード管理ツール等で生成したランダムな 32 文字以上の値に置き換えてください。
+
+```sh
+export TITAN_WEBUI_KEY="$(openssl rand -hex 32)"
+./run_viewer.sh --demo
+```
+
+起動前に同じシェルでキーを安全にコピーします（macOS なら `printf %s "$TITAN_WEBUI_KEY" | pbcopy`）。管理者設定 → Connections → OpenAI に http://127.0.0.1:8700/v1 と同じキーを設定。「解析結果」にある Open WebUI ID と同じモデルを選びます。スライド単位の保存済み指標だけを扱います。再起動後はモデル一覧を更新してください。キーを持つ利用者は全スライドの集計を照会できます。Open WebUI の会話保存、外部モデル、補助タスクの設定を確認してください。Cloudflare モードではこの API を無効化します。
+
+## English
+
+Research viewer for existing TITAN results. Follow **Quick start** above and open [localhost](http://127.0.0.1:8700/). Select the synthetic slide. The Japanese interface includes an offline metric lookup, local chat, OpenSeadragon zoom, PCA and tissue overlays, ROI screening and exports. No patient files, model weights or graph datasets are bundled. This viewer does not run TITAN inference.
+
+- Use **Local data** above. The key is the filename stem with spaces replaced by underscores. Images and summaries also work independently. Ensure CONCH labels follow exactly the same patch order as the H5. Keep inputs, reports, exports and caches private.
+- Run Ollama locally and pull the desired model before disconnecting. The table lists approximate memory targets for quantized vision models. Default text and vision models are qwen3:4b and gemma4:e4b. Use the per-message attachment checkbox to send a selected crop up to 1024 px to the local vision model. Otherwise, only the question, up to six recent messages and selected metrics are sent. Avoid identifiers, disable cloud forwarding and use local weights. Offline lookup makes no model calls.
+- Draw a rectangle or screen estimated LUAD/LUSC patches. Up to 32 non-overlapping patches and 4,194,304 pixels are examined. Both axes require 0.1–1.0 µm/px. Fixed color and shape rules flag small dark nuclei. These candidates cannot determine lineage or prove infiltration. Density includes background. No clinical validation. Never use for diagnosis or treatment.
+- Set TITAN_KG_DIR to the local immune graph data directory for T, B and NK literature search. Optional aligned marker CSVs have columns x,y,source,markers with level-0 centroids, source GigaTIME, IHC or mIF and pipe-separated marker names. Virtual predictions and measurements are counted separately. GigaTIME inference is not bundled. See the RNA section below for expression analysis.
+- Under 解析結果, save a numeric summary as DOCX, XLSX, CSV, PDF, editable PPTX, MP3 or narrated MP4. Audio/video require FFmpeg and macOS Kyoko or a local Irodori server on port 8088. Set TITAN_FONT to a Japanese font for video if needed.
+- For native, local Open WebUI, set a private random TITAN_WEBUI_KEY before startup. Add an OpenAI connection at http://127.0.0.1:8700/v1 using that key. Pick the model ID displayed under 解析結果. Refresh after restarting. All key holders can query all slides' stored metrics. Disable external services and review chat retention. Docker localhost is separate. The adapter is off by default and disabled in Cloudflare mode.
+- Use [Cloudflare Tunnel and Access](CLOUDFLARE.md) only for authorized network access. Offline use requires no tunnel. Test with `.venv/bin/python -m unittest`. Rebuild after front-end edits with `npm run build`.
+
+OpenSeadragon 4.1.1 is distributed under its [upstream license](OpenSeadragon-LICENSE.txt).
+
+## RNA and CellGemma
+
+「RNA 解析」または [/rna](http://127.0.0.1:8700/rna) から開始します。ローカル起動時のみ有効です。信頼できる匿名化ファイルを使用します。CSV は 1 ファイル 64 MiB まで、リクエスト全体は 1 GiB までです。共通遺伝子は文字列で照合するため、事前に同じ遺伝子記号に揃えてください。
+
+| Input | 手順 / Method |
+|---|---|
+| Bulk RNA-seq | 先頭列に遺伝子名、以降は検体別の生カウント。別途、遺伝子 × 細胞種の参照 CSV を指定します。NNLS は RNA 寄与率のみです。BayesPrism は細胞種別の発現も推定します。 / Supply raw gene-by-sample counts and a gene-by-type reference. Only BayesPrism returns a type-specific expression profile. |
+| Deconvolved CSV | 先頭列は遺伝子記号、各列は細胞種別の線形発現量。 / Supply linear gene expression per type, never a fraction table. |
+| Single-cell h5ad | X に生カウント（dense、CSR、CSC）、var のインデックスに遺伝子記号、obs.cell_type に細胞種。細胞種がなければ全細胞を集計します。 / Raw counts in X, symbols in var index. Counts are pooled by obs.cell_type or across all cells when missing. |
+
+BayesPrism は Rscript と [BayesPrism](https://github.com/Danko-Lab/BayesPrism) が必要です。2.2.3 で確認しました。参照行列を GEP とし、各列を別の細胞種として扱い、選択検体で初期推定を実行します。細胞型別の推定値は実測の単一細胞ではありません。悪性細胞と非免疫系を含む適合した参照を用意してください。非ゼロ値だけで細胞の存在を判定しません。
+
+BayesPrism requires Rscript and the BayesPrism R package. The first-pass GEP fit treats reference types equally. Include malignant and non-immune populations. Do not infer presence from a nonzero contribution or infer spatial infiltration from bulk measurements.
+
+### Optional GPU model
+
+```sh
+.venv/bin/python -m pip install -r requirements-cell.txt
+export TITAN_CELLGEMMA_DIR="$HOME/models/cellgemma-e4b"
+.venv/bin/hf download google/cellgemma-e4b --revision 6212145e0131d3744171739ea5232afc6aaa7c76 --local-dir "$TITAN_CELLGEMMA_DIR" --exclude controls_sample.json
+./run_viewer.sh --demo
+```
+
+- 重みは約 15.5 GB です。余裕のある GPU または統合メモリを推奨します。ローカルで実行する場合はモデル取得後にオフラインで利用できます。ヒトのタンパク質コード遺伝子に絞り、HGNC 記号を使います。選択した集計を log1p(CP10K) へ変換し、デコーダー固有の平均変化量と上位遺伝子を入力します。正の共通遺伝子が 100 未満なら処理を停止します。
+- 過剰発現と発現ゼロの仮定は、基準の正規化係数を固定し指定遺伝子のみ変更します。ゼロの倍率変更はゼロのままです。ゲノム欠失や下流効果を再現する機能ではありません。CellGemma の抑制は Jurkat または K562、活性化は Norman のデコーダーを使用します。活性化プロンプトは公式例にない実験的な形式です。上位変化は抗腫瘍効果の順位を意味しません。
+- Use protein-coding HGNC symbols. Local inference uses the [CellGemma model card](https://huggingface.co/google/cellgemma-e4b) workflow, an assay-specific decoder and a log1p(CP10K) difference. Activation is experimental. Knockdown is distinct from genomic deletion. The fold and zero scenarios only change one expression value. Responses extrapolated to patient tissue, bulk-derived profiles or primary immune cells are unvalidated. No treatment benefit is predicted. Adapted prompt and decoder code are covered by the [Apache license](CellGemma-LICENSE.txt).
+
+### Colab
+
+[Google Colab CLI](https://github.com/googlecolab/colab-cli) をインストールし、同じユーザーで事前にログインします。CellGemma の操作を選び「ノートブックを準備」でローカル生成します。ダウンロードした ipynb に復元可能な正規化発現データが入ります。送信・料金に同意してから L4 または A100 を選び、最終確認します。実行時は一時 Python スクリプトに変換して colab run に渡します。強制終了時は colab sessions で残存セッションを確認してください。
+
+Preparing a notebook is local. The notebook contains sensitive data. A separate confirmation is required to send code, normalized expression and options to Google, with possible GPU charges. Authenticate the CLI in a terminal first. The app never accepts arbitrary uploaded notebook code. A prepared job expires after 15 minutes and is single-use.
+
+### Research, translation and figures
+
+- 「Deep Research (EN)」は [Google Gemini の deep-research](https://github.com/google-gemini/demolab/blob/main/skills/deep-research/SKILL.md) を読み、3 系統の文献検索、引用選択、英語での解釈を行います。ローカルモデルが利用できない場合は原文抜粋のレポートになります。検索前に表示する語だけを OpenAlex に、論文 ID を Europe PMC に送ります。手動の SearXNG 検索は SEARXNG_URL（既定 http://127.0.0.1:8080 ）で JSON を有効にしてください。OPENALEX_API_KEY は任意です。
+- Strata はこの PC 限定の OpenAI 互換サーバーとして起動します。SearXNG とポートを分け、例として TITAN_LLM_URL=http://127.0.0.1:8090/v1、TITAN_LLM_MODEL に読み込んだモデル名、必要なら TITAN_LLM_KEY に鍵を設定します。ツールや外部転送を無効にします。
+- 原文と日本語訳を並べて表示します。Ollama または [translate-local-webUI](https://github.com/petadimensionlab/translate-local-webUI) の API に接続します。後者のポートは TITAN_PLAMO_PORT（既定 8081）、認証は TITAN_PLAMO_TOKEN です。タイトル、抄録、抜粋、入手できる公開本文、貼り付けた英文に対応します。
+- 「Graphical Abstract」は元データの数値を使って編集可能な SVG を生成します。表題は任意でローカル LLM に依頼できます。VectorCraft 一式には vectorcraft-cli が必要です。VECTORCRAFT_CLI で実行ファイルの場所を指定できます。MCP を一時フォルダに限定して AI、PDF、PNG、VectorCraft 形式も生成します。Mac のアプリ連携は Downloads/TITAN に保存してインストール済みの指定アプリで開きます。
+- [浸潤モデル](http://127.0.0.1:8700/simulation/) は [個体ベースの Gillespie 法](https://github.com/petadimensionlab/i-based-gillespe-mojo) を参考にしたブラウザ内の探索用計算です。周辺から腫瘍内への移動、増殖、消失を反復し、中央値と 10–90 パーセンタイルを表示します。パラメーターは手動入力です。
+
+English research reports use three parallel searches, source excerpts and local synthesis. Set a loopback OpenAI-compatible Strata endpoint and model with TITAN_LLM_URL and TITAN_LLM_MODEL, plus TITAN_LLM_KEY when required. Only explicitly selected web queries and public article IDs are sent to literature services. Use Ollama or a local PLaMo API for Japanese translation. VectorCraft MCP optionally exports editable diagrams. Native macOS handoff requires the selected application. The independent browser simulator uses illustrative rates and exports all replicates to CSV. It does not infer patient-specific kinetics.

@@ -1,0 +1,142 @@
+---
+import Research from '../Research.astro';
+import Models from '../Models.astro';
+import '../style.css';
+---
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>TITAN | 病理画像ワークスペース</title>
+
+<script is:inline src="/static/openseadragon.min.js"></script>
+</head>
+<body>
+<header class="flex h-[58px] items-center gap-3 bg-slate-900 px-4 text-white">
+  <svg width="28" height="28" viewBox="0 0 28 28" fill="#7ce7cf" aria-hidden="true"><rect width="12" height="12" rx="3"/><rect x="16" width="12" height="12" rx="3"/><rect y="16" width="12" height="12" rx="3"/><circle cx="22" cy="22" r="6" fill="#fff"/></svg>
+  <h1>TITAN <span>病理画像ワークスペース</span></h1>
+  <span class="rounded-md bg-teal-900 px-2 py-1 text-xs font-semibold text-teal-100">研究用</span>
+  <a href="/rna">RNA 解析</a>
+  <a style="margin-left:0" href="/simulation/">浸潤モデル</a>
+  <a style="margin-left:0" href="/static/guide.html" target="_blank" rel="noopener">使い方 ↗</a>
+</header>
+<main>
+  <aside class="flex min-h-0 min-w-0 flex-col gap-3 p-4" id="sidebar">
+    <h2>スライド <small id="counts"></small></h2>
+    <input id="search" type="search" placeholder="名前・ラベルを検索" aria-label="スライドを検索">
+    <select id="cohortFilter" aria-label="コホート"></select>
+    <div id="slideList"></div>
+  </aside>
+  <section id="viewerWrap">
+    <div id="toolbar">
+      <label><input type="checkbox" id="togglePatches" disabled> パッチ</label>
+      <select id="patchMode" aria-label="パッチの色分け">
+        <option value="pca">PCA色分け</option>
+        <option value="cluster">組織クラスタ</option>
+        <option value="conch">CONCH zero-shot</option>
+        <option value="atlas">アトラス patch</option>
+        <option value="outline">輪郭のみ</option>
+      </select>
+      <label>濃度 <input type="range" id="opacity" min="0" max="100" value="55"></label>
+      <button id="fit">全体表示</button>
+    </div>
+    <div id="legend" hidden></div>
+    <div id="stage">
+      <div id="osd"></div>
+      <canvas id="overlay" aria-label="解析範囲と候補の位置"></canvas>
+      <div id="viewerPlaceholder" role="status">一覧からスライドを選択してください</div>
+    </div>
+    <section id="tools">
+      <h2>免疫細胞候補の探索 <small>H&amp;E</small></h2>
+      <div class="flex flex-wrap items-center gap-2 row">
+        <button id="draw" disabled aria-pressed="false">範囲を指定</button>
+        <button id="run" class="primary" disabled>選択範囲を解析</button>
+        <button id="tumor" disabled>CONCH 腫瘍を解析</button>
+        <button id="reset" disabled>解除</button>
+      </div>
+      <button id="openKnowledge" hidden>免疫知識を調べる →</button>
+      <div id="notice" role="status">腫瘍を囲むか、CONCH 推定腫瘍パッチを使用します。</div>
+      <small>小型濃染核を目印にします。免疫細胞の同定や浸潤の確定はできません。</small>
+    </section>
+  </section>
+  <aside class="flex min-h-0 min-w-0 flex-col gap-3 p-4" id="info">
+    <nav><button id="chatTab" aria-pressed="true">チャット</button><button id="infoTab" aria-pressed="false">解析結果</button><button id="knowledgeTab" aria-pressed="false">免疫知識</button></nav>
+    <h2 id="infoName">スライド未選択</h2>
+    <section id="details" hidden>
+      <a id="reportLink" hidden target="_blank" rel="noopener">コホートのレポート ↗</a>
+      <a id="summaryLink" hidden href="/reports/conch_zeroshot_report.html" download>CONCH レポート ↓</a>
+      <section class="my-3 rounded-lg bg-slate-50 p-3">
+        <h2>要約を保存</h2>
+        <small>記録済みの指標と解析済みの候補数をまとめます。画像と会話は含みません。</small>
+        <div id="exports" class="mt-2 flex flex-wrap gap-1">
+          {['docx','xlsx','csv','pdf'].map(ext => <button data-format={ext} disabled>{ext.toUpperCase()}</button>)}
+          <button data-format="mp3" disabled>音声 MP3</button>
+          <button data-format="pptx" disabled>PPTX</button>
+          <button data-format="mp4" disabled>動画 MP4</button>
+        </div>
+        <details class="mt-2"><summary>Mac のアプリで開く</summary>
+          <small>Downloads/TITAN に保存して起動します。対応アプリのインストールが必要です。</small>
+          <div id="native" class="flex gap-1 flex-wrap">
+            {Object.entries({"Microsoft Word":"docx","WordCraft":"docx","Microsoft Excel":"xlsx","Microsoft PowerPoint":"pptx","PdfCraft":"pdf","Preview":"pdf"}).map(([name,ext]) =>
+              <button disabled data-format={ext} data-app={name}>{name}</button>)}
+          </div>
+        </details>
+        <h2 class="mt-3">Graphical Abstract</h2>
+        <label class="text-xs"><input type="checkbox" id="caption"> 表題をローカル LLM で作成</label>
+        <div id="art" class="mt-2 flex flex-wrap gap-1">
+          <button data-format="svg" disabled>編集用 SVG</button>
+          <button data-format="zip" disabled>VectorCraft 一式</button>
+        </div>
+        <small>模式図です。ZIP には AI、PDF、PNG、SVG、VectorCraft 形式が入ります。</small>
+        <small id="exportStatus" role="status"></small>
+      </section>
+      <Research />
+      <div id="infoBody"></div>
+    </section>
+    <section id="knowledge" hidden>
+      <div class="mb-3 rounded-lg bg-teal-50 p-3">
+        <strong id="candidateCount"></strong>
+        <div>候補の細胞種は不明です。文献の関連は細胞種を証明しません。</div>
+      </div>
+      <div id="regionMarkers" class="mb-3 flex flex-wrap gap-1"></div>
+      <h2>ローカル知識グラフを検索</h2>
+      <form id="lookup" class="my-2 flex gap-1">
+        <select id="cell" aria-label="細胞種">
+          <option value="T">T 細胞</option>
+          <option value="B">B 細胞</option>
+          <option value="NK">NK 細胞</option>
+        </select>
+        <input id="marker" class="flex-1" type="search" aria-label="マーカー名" placeholder="例 CD3" maxlength="80" spellcheck="false">
+        <button class="primary" id="lookupButton">検索</button>
+      </form>
+      <small>空欄で上位の関連を表示します。PMID を押すと外部の PubMed に接続します。</small>
+      <div id="lookupStatus" class="mt-3" role="status"></div>
+      <div id="relations"></div>
+    </section>
+    <section id="chat">
+      <div class="flex flex-wrap items-center gap-2 row">
+        <select id="engine" aria-label="回答方法">
+          <option value="auto">自動</option>
+          <option value="local">ローカル LLM</option>
+          <option value="offline">オフライン（定型）</option>
+        </select>
+        <input id="model" placeholder="既定のモデル" aria-label="モデル名（任意）" maxlength="100" spellcheck="false">
+      </div>
+      <Models />
+      <div id="messages" role="log"></div>
+      <div class="flex flex-wrap items-center gap-2 row" id="ideas">
+        <button>解析結果を要約して</button><button>腫瘍の割合は？</button><button>免疫細胞候補は？</button>
+      </div>
+      <form id="compose">
+        <textarea id="question" rows="2" required maxlength="2000" aria-label="質問" placeholder="このスライドについて質問…" disabled spellcheck="false"></textarea>
+        <div class="flex flex-wrap items-center gap-2 row"><button type="button" id="clear">会話を消去</button><button class="primary" id="send" disabled>送信 ↑</button></div>
+      </form>
+      <small>個人情報は入力しないでください。回答には誤りが含まれる場合があります。診断には使用できません。</small>
+    </section>
+  </aside>
+</main>
+<script is:inline src="/static/research.js"></script>
+<script is:inline src="/static/app.js"></script>
+</body>
+</html>

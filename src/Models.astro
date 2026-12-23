@@ -1,0 +1,17 @@
+---
+const models = [
+  ["低 • 8–12 GB", "qwen3-vl:2b"],
+  ["中 • 16–24 GB", "qwen3-vl:8b"],
+  ["高 • 48 GB 以上", "qwen3-vl:32b"],
+  ["画像説明の既定", "gemma4:e4b"],
+];
+---
+<div class="flex flex-col gap-2">
+  <select id="preset" class="w-full" aria-label="視覚モデルの候補">
+    <option value="">視覚モデルを選択（メモリ目安）</option>
+    {models.map(([label, id]) => <option value={id}>{label} · {id}</option>)}
+  </select>
+  <label class="flex items-center gap-2 text-xs font-medium text-teal-800">
+    <input type="checkbox" id="vision" disabled /> 今回のみ選択画像をローカル LLM に添付
+  </label>
+</div>

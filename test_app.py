@@ -1,0 +1,81 @@
+"""Exercise the real slide reader and API with an isolated synthetic root."""
+import importlib.util
+import os
+import tempfile
+import unittest
+from pathlib import Path
+from unittest.mock import patch
+
+from demo import generate
+
+
+class ViewerTests(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        tmp = tempfile.TemporaryDirectory()
+        cls.addClassCleanup(tmp.cleanup)
+        generate(Path(tmp.name))
+        spec = importlib.util.spec_from_file_location("viewer_test", Path(__file__).with_name("app.py"))
+        cls.viewer = importlib.util.module_from_spec(spec)
+        with patch.dict(os.environ, TITAN_ROOT=tmp.name, TITAN_PUBLIC_HOST="",
+                        TITAN_ACCESS_TEAM="", TITAN_ACCESS_AUD=""):
+            spec.loader.exec_module(cls.viewer)
+        cls.client = cls.viewer.app.test_client()
+
+    def test_slide(self):
+        self.assertEqual(self.client.get("/api/slide/0").json["mpp"], 0.5)
+        self.assertEqual(self.client.get("/slide/0/tiles/0/0_0.png").mimetype, "image/jpeg")
+        data = self.client.get("/api/slide/0/patches?mode=conch").json
+        self.assertEqual(data["counts"], [8, 16])
+
+    def test_research(self):
+        post = self.client.post
+        for request in ({"mode":"tumor"}, {"roi":[400,300,420,420]}):
+            result = post("/api/slide/0/analyze", json=request).json
+            self.assertGreater(result["count"], 0)
+            payload = dict(engine="offline", message="免疫細胞候補", analysis_id=result["analysis_id"])
+            self.assertIn(str(result["count"]), post("/api/slide/0/chat", json=payload).json["answer"])
+            payload["analysis_id"] = "expired"
+            self.assertEqual(post("/api/slide/0/chat", json=payload).status_code, 409)
+
+    def test_access(self):
+        self.assertEqual(self.client.get("/api/slides", headers={"Cf-Ray":"test"}).status_code, 403)
+        self.assertEqual(self.client.post("/api/slide/0/chat", headers={"Origin":"https://example.org"}).status_code, 403)
+        with patch.object(self.viewer.access, "host", "viewer.example.org"):
+            self.assertEqual(self.client.get("/api/slides").status_code, 403)
+
+    def test_image_opt_in(self):
+        with patch.object(self.viewer, "respond", return_value={}) as mock:
+            for roi in (None, [0,0,256,256]):
+                payload = {"message":"Describe"}
+                if roi:
+                    payload["image_roi"] = roi
+                self.client.post("/api/slide/0/chat", json=payload)
+                image = mock.call_args.args[-1]
+                if roi:
+                    self.assertTrue(image.startswith("data:image/jpeg;base64,"))
+                else:
+                    self.assertIsNone(image)
+
+
+class OpenWebUITests(unittest.TestCase):
+    def test_adapter(self):
+        from flask import Flask
+        import webui
+        app = Flask(__name__)
+        client = app.test_client()
+        with patch.dict(os.environ, TITAN_WEBUI_KEY="x"*40):
+            webui.install(app, [{"id":0,"name":"private"}], lambda _: {}, None)
+        self.assertEqual(client.get("/v1/models").status_code, 401)
+        headers = {"Authorization":"Bearer " + "x"*40}
+        model = client.get("/v1/models", headers=headers).json["data"][0]["id"]
+        self.assertNotIn("private", model)
+        data = dict(model=model, messages=[dict(role="user", content="summary")])
+        with patch("webui.respond", return_value=dict(answer="answer")):
+            def post():
+                return client.post("/v1/chat/completions", headers=headers, json=data)
+            self.assertEqual(post().json["choices"][0]["message"]["content"], "answer")
+            data["stream"] = True
+            self.assertIn(b"data: [DONE]", post().data)
+            data["model"] = "stale"
+            self.assertEqual(post().status_code, 404)

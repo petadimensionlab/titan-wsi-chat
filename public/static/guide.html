@@ -1,0 +1,52 @@
+<!doctype html>
+<html lang="ja"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>TITAN の使い方 | 初めてのスライド探索</title>
+<style>
+*{box-sizing:border-box} body{margin:0;background:#f1f6f7;color:#162f41;font:16px/1.85 system-ui,sans-serif}main{max-width:850px;margin:auto;padding:28px 18px 70px}header,section{border-radius:16px;padding:clamp(18px,4vw,36px);margin-bottom:16px;background:white}header{background:#0f2539;color:white}header small{color:#8aedd6;letter-spacing:.15em}h1,h2,p{margin:0 0 .7em}h1{font-size:clamp(24px,4vw,34px)}h2{font-size:21px;color:#07655c}pre{overflow:auto;background:#102c40;color:#cefff1;padding:14px;border-radius:8px}code{overflow-wrap:anywhere}strong,a{color:#07655c}li{margin-bottom:.6em}ol{padding-left:1.4em}aside{padding:16px;border-left:4px solid #c77428;background:#fff6e9}table{width:100%;border-collapse:collapse;font-size:14px}th,td{text-align:left;border-bottom:1px solid #ddd;padding:7px}a{display:inline-block;margin:0 15px 12px 0}
+</style>
+<main>
+<header><small>TITAN　/　研究用ガイド</small><h1>スライドを見ながら質問してみよう</h1>
+<p>WSI は顕微鏡用の標本を丸ごと撮った大きな画像です。画像を小さな正方形に分けたものを「パッチ」と呼びます。まずは合成画像で操作を練習できます。</p></header>
+<nav><a href="#start">起動</a><a href="#practice">練習</a><a href="#vision">画像付き質問</a><a href="#limits">数値の読み方</a><a href="#rna">RNA 解析</a></nav>
+<section id="start"><h2>01　初回の準備</h2>
+<p>すでにアプリが開いている方は次へ進んでください。Mac または Linux で Python 3.12 と Node.js 24 の最新版を用意し、ダウンロードしたプロジェクトのフォルダでターミナルを開きます。初回はネット接続が必要です。</p>
+<pre>python3.12 -m venv .venv
+.venv/bin/python -m pip install -r requirements.txt
+npm ci
+npm run build
+./run_viewer.sh --demo</pre>
+<p><a href="http://127.0.0.1:8700/">デモを開く</a>次回は最後の行だけで起動できます。終了はターミナルで Ctrl+C。デモ画像も予測値も架空です。</p></section>
+<section id="practice"><h2>02　最初の質問から候補の探索まで</h2>
+<ol><li>左の <strong>synthetic.svs</strong> を選びます。マウスホイールで拡大し、ドラッグで移動します。元に戻すには「全体表示」を押します。</li>
+<li>右の「自動」を<strong>オフライン（定型）</strong>に切り替え、「解析結果を要約して」を押します。「解析結果」タブと同じ 24 パッチが示されるか確認します。</li>
+<li>画像の上にある「パッチ」をオンにして「CONCH zero-shot」を選びます。色は組織の推定分類です。<strong>CONCH 腫瘍を解析</strong>で推定腫瘍パッチだけを調べます。デモでは中央の 8 パッチが対象です。</li>
+<li>今度は<strong>範囲を指定</strong>を押し、画像上で調べたい部分を斜めにドラッグします。「選択範囲を解析」を押すと黄色い点が出ます。手動の枠内は背景や間質も含め、すべてが対象です。</li>
+<li>「免疫細胞候補は？」を押すと直近の候補数と面積を確認できます。別の範囲を調べるには「解除」します。スライドを替えると会話もリセットされます。</li></ol>
+</section>
+<section id="vision"><h2>03　画像の特徴を言葉で説明してもらう</h2>
+<p>アプリと同じ PC に Ollama を導入し、起動します。下表からモデルを一つ選んで事前に取得します。中程度の PC なら次のコマンドを使います。</p>
+<pre>ollama pull qwen3-vl:8b</pre>
+<table><tr><th>PC</th><th>メモリ目安</th><th>視覚モデル</th></tr><tr><td>低</td><td>8–12 GB</td><td>qwen3-vl:2b</td></tr><tr><td>中</td><td>16–24 GB</td><td>qwen3-vl:8b</td></tr><tr><td>高</td><td>48 GB 以上</td><td>qwen3-vl:32b</td></tr></table>
+<p>量子化モデルで短い質問をする場合の概算です。メモリが少ない場合は小さいモデルか定型回答を使います。</p>
+<p>「ローカル LLM」と取得したモデルを選び、画像を矩形で囲みます。<strong>今回のみ選択画像をローカル LLM に添付</strong>をオンにして「紫色の点の分布を説明し、観察できないことも教えて」と質問します。送るのは長辺最大 1024 px の切り抜きです。再度画像を見せるには毎回チェックします。個人情報やラベルは含めないでください。</p>
+<p>モデル名が空欄なら画像付きは gemma4:e4b、通常は qwen3:4b が初期値です。通常の質問では記録済み指標を参照します。定型回答は対話モデルを使わず、対応する数値を表示します。</p></section>
+<section id="limits"><h2>04　何が分かるのか</h2>
+<p>「腫瘍の割合」はパッチのうち腫瘍と推定された割合です。「密度」は黄色い点の数を背景込みの解析面積で割った値です。例えば 0.2 mm² に 20 個なら 100 個/mm² です。全体の細胞に占める割合ではありません。</p>
+<aside>黄色い点は小さく濃く染まった丸い核の候補です。腫瘍細胞なども含み得ます。染色の差や核の重なりで見落としも生じます。免疫細胞の同定、浸潤の確定、診断、治療判断には使えません。生成回答は必ず元画像・数値と照合してください。</aside>
+<p>画像がない場合も集計結果に質問できます。手動解析には縦横の解像度情報が必要です。範囲が大きすぎたら拡大して小さく囲みます。CONCH の座標別分類がないときは手動で範囲を指定してください。</p></section>
+<section><h2>05　関連する論文を探す</h2>
+<p>候補探索のあと「免疫知識を調べる」を押します。デモでは「架空例」の CD8 などを押すと、対応するグラフを検索します。マーカー情報がないときも T・B・NK 細胞を選び、遺伝子名や経路名を入力できます。事前に知識グラフの data フォルダが必要です。</p>
+<p>矢印は文献から抽出された関係、重みは元データの値です。細胞の数や診断の確からしさではありません。PMID を押すとインターネット経由で PubMed を開きます。仮想予測は実測結果と区別してください。</p></section>
+<section><h2>06　要約を持ち帰る</h2>
+<p>「解析結果」タブの「要約を保存」で、音声 MP3、編集可能な PPTX、ナレーション付き動画 MP4 を選びます。直前に候補を解析すると、その集計も入ります。音声と動画には FFmpeg と日本語の音声エンジンが必要です。生成が終わるまでスライドを切り替えずに待ちます。</p>
+<p>画像、ファイル名、会話は含めません。数値も研究データです。ダウンロード先と共有範囲を確認してください。</p></section>
+<section id="rna"><h2>07　RNA 解析と仮定計算</h2>
+<p>上部の「RNA 解析」から開きます。CSV または h5ad（単一細胞解析で使われる形式）を読み込み、グループを選んで発現の傾向を見ます。bulk RNA-seq の生カウントには細胞型の参照ファイルを合わせ、BayesPrism で細胞型ごとの RNA 寄与を推定できます。推定した寄与は細胞数の割合と同じではありません。</p>
+<p>NNLS は参照に照らして非負の寄与を求める計算です。参照や入力の内容で結果が変わるため、推定値だけで細胞の存在や不在を決めないでください。RNA 入力と計算はローカル利用が前提で、Cloudflare モードでは使えません。</p>
+<p>遺伝子の増加・削除などを指定する「仮定計算」では、指定した遺伝子だけを倍率変更またはゼロに設定します。他遺伝子の応答は計算しません。実際に細胞で起きた変化を示すものではありません。CellGemma が利用可能ならローカルで予測できます。利用できない場合でも一部の集計や仮定計算は使えます。</p>
+<p>Google Colab の GPU 実行を選ぶと、同意チェックを入れた後に確認して実行します。選択した研究入力を含むノートブックが作成され、Google 側で処理されます。送信内容と保存先を確認し、外部での処理に同意できる場合だけ進めてください。ノートブックや結果を共有する前にも内容を確認してください。</p>
+<p>論文の検索では検索語が OpenAlex に、文献 ID が Europe PMC に送信されます。Deep Research は文献と解析指標をもとに英語レポートを作ります。文献の原文を選んで翻訳する機能はローカルの翻訳サービスまたはローカルモデルを使います。訳文や生成レポートは下書きとして扱い、引用と内容を原文で確認してください。</p>
+<p>ビューアの「解析結果」には MP3、PPTX、MP4 の保存ボタンがあります。図の出力では SVG と「VectorCraft 一式」を選べます。DOCX、XLSX、CSV、PDF でも保存できます。「Mac のアプリで開く」は Downloads/TITAN に保存して、選んだアプリを起動します。</p>
+<aside>RNA 推定、細胞モデル、仮定計算、翻訳、文献検索、生成要約は誤りを含むことがあります。元データ、論文、専門家の確認と照らし合わせてください。診断や治療判断には使えません。</aside></section><section><h2>08　免疫細胞の移動を試す</h2>
+<p>上部の「浸潤モデル」を開き、まず初期設定で実行します。腫瘍周辺と腫瘍内の細胞数の中央値を比較します。次に移動の率だけを変え、乱数シードを同じにしてもう一度実行します。帯は反復した計算の中央 80% です。結果は CSV で保存できます。</p>
+<p>T・B・NK はシナリオの名前です。画像や RNA の推定値から率を自動設定しません。入力値は仮定です。</p></section></main></html>

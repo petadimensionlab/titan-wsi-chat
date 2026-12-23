@@ -1,0 +1,45 @@
+@import "tailwindcss/theme.css" layer(theme);
+@import "tailwindcss/utilities.css" layer(utilities) source(none);
+@source "./pages/rna.astro";
+* { box-sizing:border-box }
+[hidden] { display:none!important }
+body { margin:0; background:#f4f7fa; color:#193548; font:14px/1.6 system-ui,sans-serif }
+header { padding:16px 5vw }
+header a { color:white; text-decoration:none }
+main { max-width:1180px; margin:30px auto; padding:0 16px }
+h1,h2 { margin:0; font-size:23px }
+h2 { font-size:17px }
+.panel { min-width:0; padding:20px; background:white; border:1px solid #dce4ea; border-radius:14px; overflow-wrap:anywhere }
+fieldset { border:0; margin:0; padding:0; min-width:0 }
+#perturb { border-top:1px solid #dae3eb; padding-top:16px; margin-top:16px }
+label { display:block; font-weight:600; margin-top:12px }
+small,.note { display:block; color:#576e7c; font-size:13px; font-weight:400 }
+input,select,button { font:inherit; border:1px solid #bbccd6; border-radius:7px; background:white; color:inherit; padding:8px 10px }
+input,select { width:100%; margin:4px 0; font-weight:400 }
+button { cursor:pointer; color:#006d64 }
+button:hover,#run { background:#006d64; color:white }
+button:disabled { opacity:.5; cursor:wait }
+#feedback,#result,#relations { margin-top:12px }
+#feedback { color:#a23e21 }
+#cells button { flex:1 }
+#result,#relations { max-height:55vh; overflow:auto }
+#result p { padding:10px; background:#edf8f6; border-radius:6px }
+.entry { padding:8px 0; border-bottom:1px solid #e1e8ed }
+.entry a { color:#006d64; display:inline-block; margin-right:8px }
+.entry button { padding:3px 8px }
+.metric { display:grid; grid-template-columns:1fr 1fr auto; gap:10px; align-items:center; font-variant-numeric:tabular-nums }
+.metric progress { width:100%; accent-color:#09796e }
+.metric.negative progress { accent-color:#9d4679 }
+#papers { max-height:42vh; overflow:auto; margin-bottom:14px }
+#translator textarea { width:100%; display:block; resize:vertical; font:400 14px/1.65 system-ui,sans-serif; margin:5px 0 10px; border:1px solid #bbccd6; padding:10px; border-radius:7px }
+#translator { scroll-margin-top:16px }
+#translate:enabled { color:white; background:#006d64 }
+#translationStatus { color:#006059 }
+#papers summary { cursor:pointer; color:#486078 }
+#papers details p { white-space:pre-wrap }
+.paperActions { display:flex; gap:6px; flex-wrap:wrap; margin:8px 0 }
+.paperActions button { padding:5px 8px; font-size:13px }
+#colabConsent { width:auto; flex:none; accent-color:#006d64 }
+#notebook,#colabStatus { color:#006d64 }
+#colabStatus { margin-top:8px }
+#runColab:disabled { opacity:.55; cursor:default }

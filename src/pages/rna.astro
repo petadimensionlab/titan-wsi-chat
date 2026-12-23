@@ -1,0 +1,155 @@
+---
+import Research from '../Research.astro';
+import '../rna.css';
+---
+<!doctype html>
+<html lang="ja">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>RNA 解析 | TITAN</title>
+</head>
+<body>
+<header class="flex items-center bg-slate-900 text-white">
+  <a href="/">← TITAN 画像ビューア</a>
+  <span class="ml-auto rounded-md bg-teal-900 px-2 py-1 text-xs text-teal-100">研究用</span>
+</header>
+<main>
+  <div class="flex flex-wrap items-center gap-3">
+    <h1>RNA 発現解析</h1>
+    <span id="status" class="rounded-lg bg-teal-50 px-3 py-1 text-sm text-teal-900" role="status">接続を確認中…</span>
+  </div>
+  <p>細胞種ごとの発現変化を探索できます。予測や仮定から治療効果を判断することはできません。</p>
+  <div class="grid gap-5 lg:grid-cols-[minmax(330px,2fr)_3fr]">
+    <form id="rnaForm" class="panel">
+      <fieldset id="inputs" disabled>
+        <h2>入力データ</h2>
+        <p class="note">通常の解析とノートブックの準備はこの端末で行います。匿名化済みで信頼できるファイルを選んでください。</p>
+        <label>形式
+          <select id="source" name="source">
+            <option value="h5ad">単一細胞 RNA（H5AD）</option>
+            <option value="deconvolved">分離済み発現量（CSV）</option>
+            <option value="bulk">バルク RNA（CSV）</option>
+          </select>
+        </label>
+        <label>発現行列<input id="file" name="file" type="file" required></label>
+        <small id="hint"></small>
+        <label id="methodRow">バルク分離法
+          <select id="method" name="method">
+            <option value="nnls">NNLS（RNA 寄与率のみ）</option>
+            <option value="bayesprism">BayesPrism（細胞種別の発現推定）</option>
+          </select>
+        </label>
+        <label id="refRow">参照行列（CSV）<input type="file" id="reference" name="reference" accept=".csv">
+          <small>行は遺伝子、列は細胞種。BayesPrism では各細胞種の非負の生カウント合計を指定してください。</small>
+        </label>
+        <label><span id="groupLabel">細胞種</span>
+          <input name="group" id="group" list="groups" placeholder="空欄なら先頭を使用" autocomplete="off">
+          <datalist id="groups"></datalist>
+        </label>
+        <small>一度集計すると、候補をリストから選べます。</small>
+        <label id="typeRow">参照行列の細胞種<input id="cell_type" name="cell_type" placeholder="空欄なら先頭の列"></label>
+        <div id="perturb">
+          <h2>解析方法</h2>
+          <label>処理
+            <select id="mode" name="mode">
+              <option value="">データの集計のみ</option>
+              <optgroup label="CellGemma で発現変化を予測">
+                <option value="activation">活性化（Norman）</option>
+                <option value="knockdown">ノックダウン</option>
+              </optgroup>
+              <optgroup label="対象遺伝子だけの仮定計算">
+                <option value="overexpression">過剰発現</option>
+                <option value="deletion">発現量をゼロに設定</option>
+              </optgroup>
+            </select>
+          </label>
+          <small id="modeHint"></small>
+          <label id="geneRow">対象遺伝子<input id="gene" name="gene" placeholder="例 STAT1" required spellcheck="false"></label>
+          <label id="datasetRow">予測用データセット
+            <select id="dataset" name="dataset">
+              <option value="norman">Norman</option>
+              <option value="jurkat">Jurkat</option>
+              <option value="k562">K562</option>
+            </select>
+          </label>
+          <label id="panelRow">確認する遺伝子（任意）<input id="panel" name="panel" spellcheck="false" placeholder="例 CD3D,CD8A,IFNG"></label>
+          <label id="foldRow">倍率（1–100）<input id="fold" name="fold" type="number" min="1" max="100" value="2" step="any" required></label>
+        </div>
+        <button id="run" class="mt-4 w-full" type="submit">ローカルで解析を実行</button>
+        <section id="colab" hidden class="mt-4 rounded-lg bg-slate-50 p-3">
+          <h2>Google Colab を使う（任意）</h2>
+          <p class="note">ノートブックをこの端末で準備し、内容を確認できます。ファイルには機微な発現データが含まれます。保存先にご注意ください。</p>
+          <button type="button" id="prepareColab">ノートブックを準備</button>
+          <div id="prepared" hidden>
+            <p id="colabSummary"></p>
+            <a id="notebook" download>ノートブックを保存（.ipynb）</a>
+            <label>GPU
+              <select id="gpu"><option value="L4">L4</option><option value="A100">A100</option></select>
+            </label>
+            <p class="rounded-md bg-amber-50 p-2 text-sm text-amber-950" id="colabWarning">Colab で実行すると、ソースコード、正規化した発現量、選択した遺伝子と設定が Google に送信され、CLI のログにも残る可能性があります。GPU の利用料が発生する場合があります。</p>
+            <label class="flex items-start gap-2"><input id="colabConsent" type="checkbox" autocomplete="off">このデータを Google に送信する権限があり、送信と費用に同意します。</label>
+            <button id="runColab" class="mt-3" type="button" disabled>Google Colab に送信して実行 ↗</button>
+          </div>
+          <div id="colabStatus" role="status"></div>
+        </section>
+      </fieldset>
+      <div id="feedback" role="status"></div>
+    </form>
+    <div class="flex min-w-0 flex-col gap-5">
+      <section class="panel">
+        <h2>解析結果</h2>
+        <div id="result" aria-live="polite">入力データを選び、まず集計を実行してください。</div>
+      </section>
+      <section class="panel">
+        <h2>免疫知識グラフ</h2>
+        <p class="note">発現結果の遺伝子名を押すと検索欄に反映されます。細胞種を押してローカルの関連情報を調べます。</p>
+        <input id="query" aria-label="検索する遺伝子" placeholder="遺伝子名（空欄なら上位の関連）" maxlength="80" spellcheck="false">
+        <div id="cells" class="my-3 flex gap-2">
+          {['T','B','NK'].map(cell => <button type="button" data-cell={cell}>{cell} 細胞</button>)}
+        </div>
+        <small>PMID を押すと外部の PubMed に接続します。</small>
+        <Research rna />
+        <h2 class="mt-4">文献を検索</h2>
+        <p class="note">上の検索欄に遺伝子名を一つ指定してください。下のボタンを押すと、次の検索語を選択したサービスに送信します。外部に検索語が伝わります。</p>
+        <output id="preview" class="block rounded-lg bg-slate-100 p-2"></output>
+        <div id="providers" class="my-3 flex gap-2">
+          <button data-provider="openalex" disabled>OpenAlex ↗</button>
+          <button data-provider="searxng" disabled>SearXNG ↗</button>
+        </div>
+        <small>公開本文の取得を押すと Europe PMC に PMID を送信します。取得できる範囲は文献によって異なります。</small>
+        <div id="papers" role="status"></div>
+        <div id="relations" role="status"></div>
+      </section>
+      <section class="panel" id="translator">
+        <h2>文献を日本語に翻訳</h2>
+        <p class="note">検索結果から原文を選ぶか、利用できる本文を貼り付けてください。下の原文だけを分割して翻訳します。専門用語や数値は原文と照合してください。</p>
+        <small id="paperLabel"></small>
+        <label>原文<textarea id="original" rows="7" spellcheck="false" placeholder="ここに論文のタイトル・抄録・本文を貼り付け"></textarea></label>
+        <div class="flex flex-wrap gap-2">
+          <label class="flex-1">翻訳エンジン
+            <select id="translatorEngine"><option value="ollama">Ollama</option><option value="plamo">PLaMo</option></select>
+          </label>
+          <label class="flex-1">文体
+            <select id="register"><option value="plain">常体（である）</option><option value="polite">敬体（です・ます）</option></select>
+          </label>
+        </div>
+        <div class="my-3 flex flex-wrap gap-2">
+          <button id="translate" disabled>日本語に翻訳</button>
+          <button id="stopTranslation" disabled>中止</button>
+        </div>
+        <div id="translationStatus" role="status"></div>
+        <label>日本語訳<textarea id="translated" rows="7" readonly></textarea></label>
+        <div class="flex flex-wrap gap-2">
+          <button id="copyTranslation" disabled>訳文をコピー</button>
+          <button id="downloadTranslation" disabled>訳文を保存（TXT）</button>
+          <small id="copyStatus" role="status"></small>
+        </div>
+      </section>
+    </div>
+  </div>
+</main>
+<script is:inline src="/static/research.js"></script>
+<script is:inline src="/static/rna.js"></script>
+</body>
+</html>

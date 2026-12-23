@@ -1,0 +1,14 @@
+# Replace placeholders locally. Keep credentials outside the repository.
+tunnel: TUNNEL_UUID
+credentials-file: /absolute/path/to/TUNNEL_UUID.json
+ingress:
+  - hostname: viewer.example.org
+    service: http://127.0.0.1:8700
+    originRequest:
+      httpHostHeader: localhost
+      access:
+        required: true
+        teamName: TEAM_SLUG
+        audTag:
+          - ACCESS_APP_AUD
+  - service: http_status:404

@@ -1,0 +1,40 @@
+---
+const {rna = false} = Astro.props;
+---
+<section id="research">
+  <h2>Deep Research (EN)</h2>
+  <small>論文と解析指標をもとに英語のレポートを作成します。生成内容と引用は原文で確認してください。</small>
+  <div class="researchFields">
+    {!rna && <input id="researchGene" aria-label="調査遺伝子" placeholder="遺伝子名（例 CD8A）" spellcheck="false" maxlength="32"/>}
+    <select id="researchCell" aria-label="調査する細胞種">
+      <option value="T">T 細胞</option>
+      <option value="B">B 細胞</option>
+      <option value="NK">NK 細胞</option>
+    </select>
+    <input id="researchModel" placeholder="ローカルモデル（任意）" aria-label="調査用ローカルモデル" maxlength="100" spellcheck="false"/>
+  </div>
+  <small id="researchContext"></small>
+  <p>実行すると次の検索語を OpenAlex に、文献の PMID を Europe PMC に送信します。解析指標はローカルで使用します。</p>
+  <output id="researchQueries"></output>
+  <div class="researchFields">
+    <button type="button" id="researchStart" disabled>英語レポートを作成 ↗</button>
+    <button type="button" id="researchSave" hidden>Markdown を保存</button>
+  </div>
+  <progress hidden id="researchProgress" aria-label="文献調査中"></progress>
+  <div role="status" id="researchStatus"></div>
+  <article id="researchReport" lang="en"></article>
+</section>
+<style>
+  #research { margin:14px 0; padding:12px; border:1px solid #c6dcdc; border-radius:10px; overflow-wrap:anywhere }
+  #research small { display:block }
+  #research p { margin:8px 0; font-size:13px }
+  .researchFields { display:flex; flex-wrap:wrap; gap:6px; margin:10px 0; align-items:center }
+  .researchFields input { flex:1 1 145px; min-width:0 }
+  .researchFields select { width:auto }
+  #researchQueries { display:block; background:#eff7f6; padding:8px; border-radius:5px; font-size:12px; white-space:pre-wrap }
+  #researchStart:enabled { background:#006d64; color:white }
+  #researchProgress { width:100%; accent-color:#006d64 }
+  #researchStatus { font-size:13px; color:#36596a }
+  #researchReport { white-space:pre-wrap; max-height:64vh; overflow:auto; line-height:1.7 }
+  #researchReport :global(a) { color:#00675b; font-weight:600 }
+</style>

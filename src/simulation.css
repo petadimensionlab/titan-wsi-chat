@@ -1,0 +1,36 @@
+@import "tailwindcss/theme.css" layer(theme);
+@import "tailwindcss/utilities.css" layer(utilities) source(none);
+@source "./pages/simulation.astro";
+
+* { box-sizing:border-box }
+[hidden] { display:none!important }
+body { margin:0; background:#f4f7fa; color:#193548; font:14px/1.6 system-ui,sans-serif }
+header { padding:16px 5vw }
+header a { color:white; text-decoration:none }
+main { max-width:1180px; margin:30px auto; padding:0 16px }
+h1,h2 { margin:0; font-size:23px }
+h2 { font-size:17px }
+.intro { margin:8px 0 20px }
+.panel { min-width:0; padding:20px; background:white; border:1px solid #dce4ea; border-radius:14px }
+fieldset { border:0; border-top:1px solid #dce4ea; margin:15px 0 0; padding:3px 0 0; min-width:0 }
+legend { font-weight:700; padding:0 8px 0 0 }
+label { display:block; font-weight:600; margin-top:9px }
+small,.note { display:block; color:#576e7c; font-size:13px; font-weight:400 }
+input,select,button { font:inherit; border:1px solid #bbccd6; border-radius:7px; background:white; color:inherit; padding:7px 9px }
+input,select { display:block; width:100%; margin:4px 0; font-weight:400 }
+button { cursor:pointer; color:#006d64 }
+button:hover:enabled,.primary { background:#006d64; color:white }
+button:disabled { opacity:.5; cursor:default }
+:focus-visible { outline:2px solid #006d64; outline-offset:2px }
+.status { color:#006059; margin:10px 0 0 }
+.status:empty { display:none }
+.placeholder { background:#f4f7fa; border-radius:8px; padding:14px }
+canvas { display:block; width:100%; height:300px; margin:14px 0 }
+.series { display:inline-flex; align-items:center; gap:7px }
+.series::before { content:""; width:18px; height:3px; border-radius:3px; background:var(--series-color) }
+table { border-collapse:collapse; width:100%; font-variant-numeric:tabular-nums }
+td,th { padding:8px; border-bottom:1px solid #dce4ea; text-align:right }
+td:first-child,th:first-child,caption { text-align:left }
+caption { margin:4px 0; font-weight:700 }
+.model a { color:#006d64 }
+.model p { margin:9px 0 }

@@ -1,0 +1,644 @@
+const $ = id => document.getElementById(id);
+const esc = value => String(value).replace(/[&<>"']/g, ch => ({
+  '&':'&amp;', '<':'&lt;', '>':'&gt;', '"':'&quot;', "'":'&#39;'
+})[ch]);
+let SLIDES = [], current, viewer, selected, ready, patchData, patchCluster, patchConch;
+let CONCH, TISSUE, roi, analysis, drawing, start, busy, historyLog = [];
+const overlay = $('overlay');
+const idle = '腫瘍を囲むか、CONCH 推定腫瘍パッチを使用します。';
+async function api(path, body) {
+  const res = await fetch(path, body ? {
+    method:'POST', headers:{'Content-Type':'application/json'}, body:JSON.stringify(body)
+  } : {});
+  const data = await res.json().catch(() => null);
+  if (!res.ok || !data) throw new Error(data?.error || '読み込みに失敗しました。サーバーを確認してください。');
+  return data;
+}
+async function init() {
+  clearChat();
+  const data = await api('/api/slides');
+  SLIDES = data.slides;
+  if (data.has_atlas) loadAtlas();
+  $('summaryLink').hidden = !data.has_summary;
+  $('counts').textContent = SLIDES.length + ' 件';
+  if (!SLIDES.length) $('viewerPlaceholder').textContent =
+    'スライドがありません。\n使い方を確認するか、--demo を付けて起動してください。';
+  $('cohortFilter').add(new Option('全コホート',''));
+  data.cohorts.forEach(c => $('cohortFilter').add(new Option(c,c)));
+  $('cohortFilter').onchange = $('search').oninput = renderList;
+  renderList();
+  [TISSUE, CONCH] = await Promise.all(['/api/tissue','/api/conch'].map(p => api(p).catch(() => null)));
+  applyOverlay();
+}
+function renderList() {
+  const q = $('search').value.toLowerCase(), c = $('cohortFilter').value;
+  const list = $('slideList');
+  list.replaceChildren();
+  for (const s of SLIDES) {
+    if ((c && c !== s.cohort) || !(s.name+' '+(s.label||'')).toLowerCase().includes(q)) continue;
+    const btn = document.createElement('button');
+    btn.className = 'slideItem';
+    btn.classList.toggle('active', s === selected);
+    btn.title = s.name;
+    const flags = [s.cohort, s.label, s.n_patches && s.n_patches+' patches',
+      !s.has_image && '画像なし', !s.has_h5 && 'h5 なし'].filter(Boolean);
+    btn.innerHTML = '<div class="nm">'+esc(s.name)+'</div><div class="sub">'+esc(flags.join(' · '))+'</div>';
+    btn.onclick = () => selectSlide(s);
+    list.append(btn);
+  }
+  if (!list.children.length) list.textContent = '該当するスライドがありません';
+}
+let selectionVersion = 0;
+async function selectSlide(s) {
+  if (s === selected && current) return;
+  const version = ++selectionVersion;
+  selected = s;
+  renderList();
+  viewer?.destroy();
+  viewer = current = patchData = patchCluster = patchConch = null;
+  busy = ready = false;
+  $('legend').hidden = $('reportLink').hidden = true;
+  $('togglePatches').disabled = true;
+  $('togglePatches').checked = false;
+  $('infoName').textContent = s.name;
+  $('infoBody').replaceChildren();
+  const placeholder = $('viewerPlaceholder');
+  placeholder.hidden = false;
+  placeholder.textContent = '読み込み中…';
+  resetAnalysis();
+  clearChat();
+  try {
+    const info = await api('/api/slide/'+s.id);
+    if (version !== selectionVersion) return;
+    current = info;
+    placeholder.hidden = info.has_image;
+    placeholder.textContent = '画像がありません。解析結果とチャットを利用できます。';
+    $('reportLink').hidden = !info.has_report;
+    $('reportLink').href = '/api/report/'+encodeURIComponent(info.cohort);
+    renderInfo(info);
+    openSlide(info);
+    clearChat();
+    if (!info.has_image) $('notice').textContent = '画像がないため候補探索は利用できません。';
+    if (info.has_h5 && info.has_image) {
+      const patches = await api('/api/slide/'+s.id+'/patches');
+      if (current !== info) return;
+      patchData = patches;
+      $('togglePatches').disabled = false;
+      $('togglePatches').checked = !analysis && !roi && !drawing;
+      applyOverlay();
+      for (const mode of ['cluster','conch']) {
+        const data = await api('/api/slide/'+s.id+'/patches?mode='+mode);
+        if (current !== info) return;
+        if (mode === 'cluster') patchCluster = data;
+        else patchConch = data;
+        applyOverlay();
+      }
+    }
+  } catch (err) {
+    if (version !== selectionVersion) return;
+    if (!current) placeholder.textContent = err.message;
+    else $('notice').textContent = err.message;
+  }
+}
+/* ---- アトラス (patch クローズアップ一覧) ---------------------------- */
+let atlasFiles = null;  // {stem: manifest} を api_slides 時に読み込み
+
+async function loadAtlas() {
+  if (atlasFiles) return;
+  try {
+    const res = await fetch('/reports/atlas_manifest.json');
+    if (res.ok) atlasFiles = await res.json();
+  } catch (e) { /* 未生成なら非表示 */ }
+  if (!atlasFiles) atlasFiles = {};
+  if (current) renderInfo(current);
+}
+
+function atlasFor(info) {
+  return atlasFiles && atlasFiles[info.key];
+}
+
+function renderAtlas(info) {
+  const m = atlasFor(info);
+  if (!m || !m.files || !m.files.length) return '';
+  const groups = Object.create(null);
+  for (const f of m.files) (groups[f.cls_ja] ||= []).push(f);
+  const opts = Object.entries(groups).map(([cls, arr]) =>
+    `<optgroup label="${esc(cls)} (${arr.length})">` +
+    arr.map((f, i) =>
+      `<option value="${esc(f.file)}">#${esc(f.rank + 1)} ${(f.score * 100).toFixed(1)}% ` +
+      `x=${esc(f.x)} y=${esc(f.y)}</option>`).join('') +
+    '</optgroup>').join('');
+  return `<h3>アトラス <span class="muted">(patch クローズアップ ${m.files.length} 点)</span></h3>
+    <select id="atlasSel" style="width:100%;margin-bottom:6px">${opts}</select>
+    <div class="muted" id="atlasMeta" style="margin-bottom:6px"></div>
+    <img id="atlasImg" alt="" style="width:100%;border:1px solid #444;background:#fff">
+    <a id="atlasDl" href="#" download style="font-size:12px">画像ダウンロード</a>
+    <div class="muted" style="margin-top:4px">「patch 色分け: アトラス patch」で位置を確認できます</div>`;
+}
+
+function refreshAtlasButtons() {
+  const sel = $('atlasSel');
+  if (!sel || !current) return;
+  const m = atlasFor(current);
+  if (!m || !m.files) return;
+  const go = (f) => {
+    if (!f) return;
+    $('atlasImg').src = `/reports/${encodeURIComponent(f.file)}`;
+    $('atlasMeta').textContent =
+      `${esc(f.cls_ja)}・patch #${esc(f.patch_index)}・中心 (${(f.x * m.magnification).toFixed(0)}, ` +
+      `${(f.y * m.magnification).toFixed(0)}) px @10x・score ${(f.score * 100).toFixed(1)}%`;
+    $('atlasDl').href = `/reports/${encodeURIComponent(f.file)}`;
+  };
+  const pick = () => {
+    go(m.files.find((f) => f.file === sel.value));
+    if ($('togglePatches').checked) applyOverlay();
+  };
+  sel.onchange = pick;
+  if (!sel.value) sel.value = m.files[0].file;
+  pick();
+}
+
+function openSlide(info) {
+
+  if (!info.has_image) return;
+  const levels = info.levels;
+  const w = levels[0].width, h = levels[0].height;
+  const maxLevel = levels.length - 1;
+  // OSD: level 0 = 最も縮小 / maxLevel = 原寸。server の level は downsample 指数なので反転
+  const tsLevels = levels.map((l, i) => ({
+    level: maxLevel - i,
+    width: l.width,
+    height: l.height,
+    x: { min: 0, max: Math.max(0, Math.ceil(l.width / 256) - 1) },
+    y: { min: 0, max: Math.max(0, Math.ceil(l.height / 256) - 1) },
+  }));
+  const ts = new OpenSeadragon.TileSource({
+    width: w, height: h,
+    tileWidth: 256, tileHeight: 256,
+    minLevel: 0, maxLevel: maxLevel,
+    levels: tsLevels,
+    showNavigationControl: false,
+  });
+  ts.getTileUrl = (level, x, y) =>
+    `/slide/${info.id}/tiles/${maxLevel - level}/${x}_${y}.png`;
+  viewer = OpenSeadragon({ id: 'osd', showNavigationControl: false, tileSources: ts });
+  viewer.addHandler('open', () => {
+    if (info !== current) return;
+    ready = true;
+    controls();
+    paint();
+  });
+  viewer.addHandler('update-viewport', paint);
+  viewer.addHandler('resize', paint);
+}
+
+function renderInfo(info) {
+  $('infoName').textContent = info.name;
+  const rows = [];
+  if (info.webui_model) rows.push(['Open WebUI', info.webui_model]);
+  rows.push(['コホート', info.cohort]);
+  if (info.label) rows.push(['label', info.label]);
+  rows.push(['解析 status', info.status || '(なし)']);
+  rows.push(['patch 数', info.n_patches || (patchData ? patchData.coords.length : '-')]);
+  if (info.size_mb) rows.push(['ファイルサイズ', info.size_mb + ' MB']);
+  if (info.seconds) rows.push(['解析時間', info.seconds + ' s']);
+  if (info.mpp) rows.push(['MPP', info.mpp.toFixed(4) + ' µm/px']);
+  if (info.levels) rows.push(['サイズ(L0)', `${info.levels[0].width} × ${info.levels[0].height}`]);
+  if (info.has_pt) rows.push(['埋め込み (.pt)', 'あり']);
+  if (info.has_h5) rows.push(['特徴量 (.h5)', 'あり']);
+  rows.push(['ファイル', info.path]);
+  if (info.error) rows.push(['error', info.error]);
+
+  let predHtml = '';
+  if (info.pred_scores) {
+    predHtml = '<h3>zeroshot 予測</h3><div class="pred">';
+    for (const part of info.pred_scores.split('|')) {
+      const [k, v] = part.split(':');
+      const p = parseFloat(v) * 100;
+      const hi = k === info.pred;
+      predHtml += `<div class="bar"><span class="pk${hi?' hi':''}">${esc(k)}</span>
+        <span class="bt"><i style="width:${p.toFixed(1)}%"></i></span><span>${esc(v)}</span></div>`;
+    }
+    predHtml += '</div>';
+  }
+
+  let tissueHtml = '';
+  if (info.tissue) {
+    const t = info.tissue;
+    const pc = v => v == null || v === '' ? '-' : (parseFloat(v) * 100).toFixed(1) + ' %';
+    tissueHtml = '<h3>組織構成・免疫浸潤 <span class="muted">(暫定判定)</span></h3><table>';
+    tissueHtml += `<tr><th>リンパ球濃厚</th><td>${pc(t.frac_lymphoid)}</td></tr>`;
+    tissueHtml += `<tr><th>腫瘍/上皮</th><td>${pc(t.frac_tumor)}</td></tr>`;
+    tissueHtml += `<tr><th>線維間質</th><td>${pc(t.frac_stroma)}</td></tr>`;
+    tissueHtml += `<tr><th>肺胞腔/空白</th><td>${pc(t.frac_empty)}</td></tr>`;
+    tissueHtml += `<tr><th>腫瘍 patch にリンパ球隣接</th><td>${pc(t.tumor_adj_lymph)}</td></tr>`;
+    tissueHtml += `<tr><th>リンパ球→腫瘍 最短距離(中央値)</th><td>${esc(t.lymph_to_tumor_med_um || '-')} µm</td></tr>`;
+    tissueHtml += `<tr><th>浸潤パターン</th><td>${esc(t.pattern || '-')}</td></tr>`;
+    tissueHtml += '</table>';
+  }
+
+  let conchHtml = '';
+  if (info.conch) {
+    const t = info.conch;
+    const pc = v => v == null || v === '' ? '-' : (parseFloat(v) * 100).toFixed(1) + ' %';
+    conchHtml = '<h3>CONCH zero-shot <span class="muted">(テキスト照合)</span></h3><table>';
+    conchHtml += `<tr><th>肺腺癌</th><td>${pc(t.frac_LUAD)}</td></tr>`;
+    conchHtml += `<tr><th>扁平上皮癌</th><td>${pc(t.frac_LUSC)}</td></tr>`;
+    conchHtml += `<tr><th>リンパ球/炎症</th><td>${pc(t.frac_LYMPH)}</td></tr>`;
+    conchHtml += `<tr><th>線維間質</th><td>${pc(t.frac_STROMA)}</td></tr>`;
+    conchHtml += `<tr><th>肺胞腔/背景</th><td>${pc(t.frac_ALV)}</td></tr>`;
+    conchHtml += `<tr><th>壊死</th><td>${pc(t.frac_NECR)}</td></tr>`;
+    conchHtml += `<tr><th>血液</th><td>${pc(t.frac_BLD)}</td></tr>`;
+    conchHtml += `<tr><th>腫瘍 (LUAD+LUSC)</th><td>${pc(t.frac_tumor)}</td></tr>`;
+    conchHtml += `<tr><th>腫瘍 patch にリンパ球隣接</th><td>${pc(t.tumor_adj_lymph)}</td></tr>`;
+    conchHtml += `<tr><th>リンパ球→腫瘍 最短距離(中央値)</th><td>${esc(t.lymph_to_tumor_med_um || '-')} µm</td></tr>`;
+    conchHtml += `<tr><th>浸潤パターン</th><td>${esc(t.pattern || '-')}</td></tr>`;
+    conchHtml += `<tr><th>LUAD/LUSC 判別</th><td>LUAD p=${t.luad_prob != null ? Number(t.luad_prob).toFixed(2) : '-'}</td></tr>`;
+    conchHtml += '</table>';
+  }
+  $('infoBody').innerHTML =
+    '<table>' + rows.map(([k, v]) => `<tr><th>${esc(k)}</th><td>${esc(v)}</td></tr>`).join('') +
+    '</table>' + tissueHtml + conchHtml + predHtml + renderAtlas(info);
+  refreshAtlasButtons();
+}
+
+function renderLegend(mode) {
+  const lg = $('legend');
+  if (mode === 'conch') {
+    let html = '';
+    if (patchConch && !patchConch.coords.length) {
+      html = `<div class="lgNote">${esc(patchConch.note || 'CONCH 解析の対象外です')}</div>`;
+    } else if (CONCH && CONCH.classes && CONCH.classes.length && patchConch) {
+      const tot = (patchConch.counts || []).reduce((a, b) => a + b, 0) || 1;
+      html = CONCH.classes.map((c, i) => {
+        const n = (patchConch.counts || [])[i] || 0;
+        return `<span class="lgItem"><i style="background:rgb(${c.color.map(Number).join(',')})"></i>` +
+          `${esc(c.ja)} ${(100 * n / tot).toFixed(1)}% (${n})</span>`;
+      }).join('');
+    }
+    lg.innerHTML = html;
+    lg.hidden = !html;
+    return;
+  }
+  if (mode === 'atlas') {
+    const m = current && atlasFor(current);
+    const sel = m && $('atlasSel');
+    const f = m && sel && m.files.find((x) => x.file === sel.value);
+    lg.innerHTML = f
+      ? `<span class="lgItem"><i style="background:rgb(0,200,255)"></i>` +
+        `${esc(f.cls_ja)} patch #${esc(f.patch_index)} (${(f.score * 100).toFixed(1)}%)</span>`
+      : '<div class="lgNote">アトラス patch がありません</div>';
+    lg.hidden = false;
+    return;
+  }
+  if (mode !== 'cluster' || !current) { lg.hidden = true; return; }
+  let html = '';
+  if (patchCluster && !patchCluster.coords.length) {
+    html = `<div class="lgNote">${esc(patchCluster.note || '組織クラスタ解析の対象外です')}</div>`;
+  } else if (TISSUE && TISSUE.clusters && TISSUE.clusters.length) {
+    html = TISSUE.clusters.map(c =>
+      `<span class="lgItem"><i style="background:rgb(${c.color.map(Number).join(',')})"></i>` +
+      `C${esc(c.cluster)} ${esc(c.cls_ja)} (${esc(c.n)})</span>`).join('');
+  }
+  lg.innerHTML = html;
+  lg.hidden = !html;
+}
+
+function applyOverlay() {
+  $('legend').hidden = true;
+  if (current && $('togglePatches').checked) renderLegend($('patchMode').value);
+  paint();
+}
+
+// Project level-0 geometry into the current viewport, including while zooming.
+function paint() {
+  const {clientWidth:w, clientHeight:h} = $('stage');
+  if (overlay.width !== w || overlay.height !== h) {
+    overlay.width = w;
+    overlay.height = h;
+  }
+  const ctx = overlay.getContext('2d');
+  ctx.clearRect(0,0,w,h);
+  if (!ready || !viewer?.world.getItemAt(0)) return;
+  const vp = viewer.viewport;
+  const base = vp.pixelFromPoint(vp.imageToViewportCoordinates(0,0),true);
+  const scale = (vp.pixelFromPoint(vp.imageToViewportCoordinates(1000,0),true).x - base.x)/1000;
+  function box([x,y,a,b], fill) {
+    x = x*scale+base.x;
+    y = y*scale+base.y;
+    if (x>w || y>h || x+a*scale<0 || y+b*scale<0) return;
+    if (fill) {
+      ctx.fillStyle = fill;
+      ctx.fillRect(x,y,a*scale,b*scale);
+    } else ctx.strokeRect(x,y,a*scale,b*scale);
+  }
+  if ($('togglePatches').checked) {
+    const mode = $('patchMode').value;
+    ctx.globalAlpha = $('opacity').value/100;
+    ctx.strokeStyle = '#e43550';
+    if (mode === 'atlas') {
+      const f = atlasFor(current)?.files?.find(item => item.file === $('atlasSel')?.value);
+      ctx.strokeStyle = '#00c8ff';
+      if (f) box([f.x,f.y,f.size,f.size]);
+    } else {
+      const data = mode === 'cluster' ? patchCluster : mode === 'conch' ? patchConch : patchData;
+      const size = data?.patch_size;
+      data?.coords.forEach(([x,y],i) => box([x,y,size,size],mode === 'outline' ? null : 'rgb('+data.colors[i].join(',')+')'));
+    }
+    ctx.globalAlpha = 1;
+  }
+  ctx.strokeStyle = '#006e68';
+  ctx.lineWidth = 2;
+  if (roi) box(roi);
+  else analysis?.regions?.forEach(r => box(r));
+  ctx.fillStyle = '#ffde4b';
+  ctx.strokeStyle = '#4b2e10';
+  ctx.lineWidth = 1;
+  for (const [x,y] of analysis?.points || []) {
+    ctx.beginPath();
+    ctx.arc(x*scale+base.x,y*scale+base.y,3,0,Math.PI*2);
+    ctx.fill();
+    ctx.stroke();
+  }
+}
+function renderMarkers() {
+  const list = $('regionMarkers');
+  list.replaceChildren();
+  if (!analysis) return;
+  if (!analysis.markers?.length) {
+    list.textContent = analysis.marker_error || 'この範囲の対応マーカー記録はありません。';
+    return;
+  }
+  const help = document.createElement('small');
+  help.textContent = '同じ解析範囲の別集計です。数字はマーカーごとの細胞記録数（重複あり）。押すと関連文献を検索します。CD16 単独では NK 細胞と同定できません。';
+  list.append(help);
+  for (const item of analysis.markers) {
+    const button = document.createElement('button');
+    const source = {demo:'架空例',GigaTIME:'仮想予測',IHC:'IHC 実測',mIF:'mIF 実測'}[item.source];
+    button.textContent = source+' · '+item.marker+' ('+item.count+') → '+item.cell;
+    button.disabled = $('lookupButton').disabled;
+    button.onclick = () => {
+      $('cell').value = item.cell;
+      $('marker').value = item.marker;
+      $('lookup').requestSubmit();
+    };
+    list.append(button);
+  }
+}
+function controls() {
+  research.setSlide(current?.id, analysis?.analysis_id);
+  renderMarkers();
+  $('openKnowledge').hidden = !analysis;
+  $('candidateCount').textContent = analysis ? '小型濃染核の候補 '+analysis.count+' 個' : '候補探索は未実行です';
+  for (const button of document.querySelectorAll('#exports button, #art button, #native button')) button.disabled = !current || busy || !!drawing;
+  $('vision').disabled = !roi || drawing || busy || $('engine').value === 'offline';
+  if ($('vision').disabled) $('vision').checked = false;
+  $('fit').disabled = !ready;
+  $('draw').disabled = !ready || busy;
+  $('draw').setAttribute('aria-pressed',String(!!drawing));
+  overlay.classList.toggle('paint', !!drawing);
+  $('run').disabled = !roi || drawing || busy;
+  $('tumor').disabled = !ready || busy || drawing || !current?.has_h5;
+  $('reset').disabled = busy || !(roi || analysis || drawing);
+  $('send').disabled = $('question').disabled = !current || busy || !!drawing;
+  for (const b of $('ideas').children) b.disabled = $('send').disabled;
+  $('clear').disabled = busy;
+}
+function resetAnalysis() {
+  $('exportStatus').textContent = '';
+  if (analysis || roi) historyLog = [];
+  drawing = false;
+  analysis = roi = start = null;
+  $('notice').textContent = idle;
+  controls();
+  paint();
+}
+$('draw').onclick = () => {
+  const enable = !drawing;
+  resetAnalysis();
+  drawing = enable;
+  if (enable) $('notice').textContent = '画像上をドラッグして腫瘍の範囲を囲んでください。';
+  controls();
+};
+function point(event) {
+  const bounds = overlay.getBoundingClientRect();
+  const pixel = new OpenSeadragon.Point(event.clientX-bounds.left,event.clientY-bounds.top);
+  const vp = viewer.viewport;
+  const p = vp.viewportToImageCoordinates(vp.pointFromPixel(pixel,true));
+  const size = current.levels[0];
+  return [Math.max(0,Math.min(size.width,Math.round(p.x))),Math.max(0,Math.min(size.height,Math.round(p.y)))];
+}
+overlay.onpointerdown = e => {
+  if (!drawing || !e.isPrimary || e.button !== 0) return;
+  overlay.setPointerCapture(e.pointerId);
+  start = point(e);
+};
+overlay.onpointermove = e => {
+  if (!start || !e.isPrimary) return;
+  const [x,y] = point(e), [a,b] = start;
+  roi = [Math.min(a,x),Math.min(b,y),Math.abs(x-a),Math.abs(y-b)];
+  paint();
+};
+overlay.onpointerup = e => {
+  if (!start || !e.isPrimary) return;
+  overlay.onpointermove(e);
+  const [,,w,h] = roi;
+  start = null;
+  drawing = false;
+  $('notice').textContent = w+' × '+h+' px';
+  if (!w || !h || w*h > 4194304 || Math.max(w,h)>4096) {
+    roi = null;
+    $('notice').textContent += '　拡大して再指定してください（最大 4096 px / 辺、合計 4194304 px）。';
+  }
+  controls();
+  paint();
+};
+overlay.onpointercancel = () => { if (drawing) resetAnalysis(); };
+async function analyze(tumor) {
+  $('exportStatus').textContent = '';
+  const slide = current;
+  busy = true;
+  if (tumor) roi = null;
+  if (analysis || roi) historyLog = [];
+  analysis = null;
+  controls();
+  paint();
+  $('notice').textContent = '候補を探索中…';
+  try {
+    const data = await api('/api/slide/'+slide.id+'/analyze',tumor ? {mode:'tumor'} : {roi});
+    if (current !== slide) return;
+    historyLog = [];
+    analysis = data;
+    message('候補探索',data.summary);
+    $('notice').textContent = '黄色の点が候補です。'+data.summary;
+    $('togglePatches').checked = false;
+    applyOverlay();
+  } catch (err) {
+    if (current === slide) $('notice').textContent = err.message;
+  } finally {
+    if (current === slide) { busy = false; controls(); }
+  }
+}
+$('run').onclick = () => analyze(false);
+$('tumor').onclick = () => analyze(true);
+$('reset').onclick = resetAnalysis;
+$('togglePatches').onchange = $('patchMode').onchange = applyOverlay;
+$('opacity').oninput = paint;
+$('fit').onclick = () => viewer?.viewport.goHome();
+new ResizeObserver(paint).observe($('stage'));
+
+function message(label, content, type='') {
+  const el = document.createElement('div');
+  el.className = 'message '+type;
+  const source = document.createElement('small');
+  source.textContent = label;
+  el.append(source,content);
+  $('messages').append(el);
+  $('messages').scrollTop = $('messages').scrollHeight;
+  return el;
+}
+function clearChat() {
+  historyLog = [];
+  $('messages').replaceChildren();
+  $('question').value = '';
+  message('TITAN',current ? '選択中のスライドの解析結果について質問できます。候補探索を実行すると、その集計も参照します。' : 'スライドを選ぶと、解析結果について質問できます。');
+  controls();
+}
+$('clear').onclick = clearChat;
+$('preset').onchange = () => { $('model').value = $('preset').value; };
+$('model').oninput = () => { $('preset').value = ''; };
+$('engine').onchange = () => {
+  controls();
+  $('preset').disabled = $('engine').value === 'offline'; $('model').disabled = $('engine').value === 'offline'; };
+$('compose').onsubmit = async event => {
+  event.preventDefault();
+  const question = $('question').value.trim();
+  if (!question || $('send').disabled) return;
+  const slide = current;
+  const image_roi = $('vision').checked ? roi : undefined;
+  $('question').value = '';
+  busy = true;
+  controls();
+  message(image_roi ? 'あなた · 選択画像付き' : 'あなた',question,'user');
+  const pending = message('TITAN','回答を作成中…');
+  try {
+    const data = await api('/api/slide/'+slide.id+'/chat',{
+      message:question,image_roi,history:historyLog.slice(-6),engine:$('engine').value,
+      model:$('model').value.trim() || undefined,analysis_id:analysis?.analysis_id
+    });
+    if (slide !== current) return;
+    pending.remove();
+    message(data.engine === 'local' ? 'ローカル LLM' : 'オフライン（定型）',data.answer);
+    if (data.warning) message('お知らせ',data.warning);
+    historyLog.push({role:'user',content:question},{role:'assistant',content:data.answer.slice(0,2000)});
+  } catch (err) {
+    if (current !== slide) return;
+    pending.remove();
+    message('送信できませんでした',err.message,'error');
+    $('question').value = question;
+  } finally {
+    if (current === slide) { busy = false; controls(); }
+  }
+};
+for (const button of $('ideas').children) button.onclick = () => {
+  $('question').value = button.textContent;
+  $('compose').requestSubmit();
+};
+$('question').onkeydown = e => {
+  if (!e.isComposing && e.key === 'Enter' && !e.shiftKey) {
+    e.preventDefault();
+    $('compose').requestSubmit();
+  }
+};
+function tab(active) {
+  for (const [panel,button] of [['chat','chatTab'],['details','infoTab'],['knowledge','knowledgeTab']]) {
+    $(panel).hidden = panel !== active;
+    $(button).setAttribute('aria-pressed',String(panel === active));
+  }
+}
+$('chatTab').onclick = () => tab('chat');
+$('infoTab').onclick = () => tab('details');
+$('knowledgeTab').onclick = () => tab('knowledge');
+$('openKnowledge').onclick = () => {
+  tab('knowledge');
+  $('cell').focus();
+};
+
+$('lookup').onsubmit = async event => {
+  event.preventDefault();
+  if ($('lookupButton').disabled) return;
+  const cell = $('cell').value, query = $('marker').value.trim();
+  const status = $('lookupStatus'), list = $('relations');
+  $('lookupButton').disabled = true;
+  renderMarkers();
+  status.textContent = '検索中…';
+  list.replaceChildren();
+  try {
+    const result = await api('/api/knowledge',{cell,query});
+    status.textContent = cell+' 細胞 '+query+' ・ '+result.total+' 件中 '+result.items.length+' 件を表示';
+    for (const item of result.items) {
+      const row = document.createElement('article');
+      const name = document.createElement('strong');
+      name.textContent = item.source+' → '+item.target;
+      const details = document.createElement('div');
+      details.textContent = item.relation+' ・ 重み '+item.weight;
+      row.append(name,details);
+      for (const id of item.pmids || []) {
+        if (!/^[0-9]+$/.test(id)) continue;
+        const a = document.createElement('a');
+        a.href = 'https://pubmed.ncbi.nlm.nih.gov/'+id+'/';
+        a.rel = 'noopener noreferrer';
+        a.referrerPolicy = 'no-referrer';
+        a.target = '_blank';
+        a.textContent = 'PMID '+id+' ↗';
+        row.append(a);
+      }
+      list.append(row);
+    }
+  } catch (err) {
+    status.textContent = err.message;
+  } finally {
+    $('lookupButton').disabled = false;
+    renderMarkers();
+  }
+};
+
+async function saveSummary(format,open_in) {
+  const slide = current;
+  if (!slide || busy || drawing) return;
+  busy = true;
+  controls();
+  const status = $('exportStatus');
+  status.textContent = format.toUpperCase()+' を作成中…';
+  try {
+    const response = await fetch('/api/slide/'+slide.id+'/export/'+format,{
+      method:'POST', headers:{'Content-Type':'application/json'},
+      body:JSON.stringify({analysis_id:analysis?.analysis_id,caption:$('caption').checked,open_in})
+    });
+    if (response.ok && open_in) {
+      const result = await response.json();
+      if (slide === current) status.textContent = '保存しました　Downloads/TITAN/'+result.saved;
+      return;
+    }
+    if (!response.ok || response.headers.get('Content-Type')?.includes('json')) {
+      const error = await response.json().catch(() => null);
+      throw new Error(error?.error || '要約を作成できませんでした。');
+    }
+    const blob = await response.blob();
+    if (slide !== current) return;
+    const a = document.createElement('a');
+    a.href = URL.createObjectURL(blob);
+    a.download = 'titan-summary.'+format;
+    document.body.append(a);
+    a.click();
+    a.remove();
+    setTimeout(() => URL.revokeObjectURL(a.href),60000);
+    status.textContent = 'ダウンロードを開始しました。';
+  } catch (err) {
+    if (slide === current) status.textContent = err.message;
+  } finally {
+    if (slide === current) { busy = false; controls(); }
+  }
+}
+for (const button of document.querySelectorAll('#exports button, #art button, #native button')) button.onclick = () => saveSummary(button.dataset.format,button.dataset.app);
+init().catch(err => { $('viewerPlaceholder').textContent = err.message; });
