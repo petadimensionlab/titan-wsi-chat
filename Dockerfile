@@ -39,4 +39,5 @@ RUN --mount=from=uv,source=/uv,target=/bin/uv \
     if [ "$WITH_COLAB_CLI" = 1 ]; then UV_LINK_MODE=copy uv pip install --system google-colab-cli; fi
 ENV TITAN_FONT=/usr/local/share/fonts/NotoSansJP.ttf
 COPY --from=font --chmod=0644 /NotoSansJP.ttf /OFL.txt /usr/local/share/fonts/
+RUN chmod 0755 /usr/local/share/fonts
 USER titan
