@@ -60,6 +60,33 @@ class ViewerTests(unittest.TestCase):
         with patch.object(self.viewer.access, "host", "viewer.example.org"):
             self.assertEqual(self.client.get("/api/slides").status_code, 403)
 
+    def test_locked_origin(self):
+        from access import Access
+        with patch.dict(os.environ, TITAN_PUBLIC_HOST="viewer.example.org", TITAN_ACCESS_LOCKED="1"):
+            locked = Access()
+            self.assertFalse(locked.accepts("invalid"))
+            with patch.object(self.viewer, "access", locked):
+                for path in ["/", "/static/guide.html", "/api/slides", "/slide/0/tiles/0/0_0.png"]:
+                    r = self.client.get(path)
+                    self.assertEqual(r.status_code, 403)
+                    self.assertEqual(r.headers["Cloudflare-CDN-Cache-Control"], "no-store")
+
+    def test_public_demo(self):
+        public = "viewer.example.org"
+        headers = {"Origin": "https://" + public, "Cf-Access-Jwt-Assertion": "mock-token"}
+        with patch.object(self.viewer.access, "host", public), \
+                patch.object(self.viewer.access, "accepts", return_value=True):
+            self.assertTrue(self.client.get("/api/slides", headers=headers).json["public_demo"])
+            for route, data in [("knowledge", {}), ("slide/0/chat", {"engine": "local"}),
+                                ("slide/0/export/zip", {}), ("slide/0/export/svg", {"caption": True}),
+                                ("slide/0/export/xlsx", {"open_in": "GridCraft"})]:
+                r = self.client.post("/api/" + route, json=data, headers=headers)
+                self.assertEqual(r.status_code, 403)
+            url = "/api/slide/0/chat"
+            self.assertEqual(self.client.post(url, json={"message": "summary"}).status_code, 403)
+            r = self.client.post(url, json={"message": "summary"}, headers=headers)
+            self.assertEqual(r.json["engine"], "offline")
+
     def test_image_opt_in(self):
         with patch.object(self.viewer, "respond", return_value={}) as mock:
             for roi in (None, [0,0,256,256]):

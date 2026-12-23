@@ -43,6 +43,9 @@ from chat_local import respond, _context
 STATIC = Path(__file__).resolve().parent / "dist"
 TILE = 256
 DEMO = __name__ == "__main__" and "--demo" in sys.argv
+access = Access()
+if access.host and not DEMO:
+    raise RuntimeError("Cloudflare mode requires --demo. Refusing to discover local slides.")
 if DEMO:
     from demo import generate
     _temporary = tempfile.TemporaryDirectory()
@@ -70,7 +73,6 @@ def discover():
                  results_dir=str(d.relative_to(ROOT))) for d in dirs]
 
 
-access = Access()
 COHORTS = discover()
 app = Flask(__name__, static_folder=None)
 app.config.update(MAX_CONTENT_LENGTH=65536, TRUSTED_HOSTS=["localhost", "127.0.0.1"])
@@ -83,6 +85,8 @@ def local_only():
         abort(403)
     if public and not access.accepts(request.headers.get("Cf-Access-Jwt-Assertion")):
         abort(403)
+    if public and request.method == "POST" and not request.origin:
+        abort(403)
     origin = f"https://{public}" if public else request.host_url.rstrip("/")
     if request.method == "POST" and request.origin and request.origin != origin:
         abort(403)
@@ -91,6 +95,9 @@ def local_only():
 @app.after_request
 def privacy(response):
     response.headers["Cache-Control"] = "no-store"
+    if access.host:
+        response.headers["Cloudflare-CDN-Cache-Control"] = "no-store"
+        response.headers["X-Robots-Tag"] = "noindex, nofollow"
     response.headers["Referrer-Policy"] = "no-referrer"
     response.headers["Content-Security-Policy"] = (
         "default-src 'self'; img-src 'self' data: blob:; style-src 'self' 'unsafe-inline'; "
@@ -332,6 +339,7 @@ def assets(name):
 def api_slides():
     return jsonify(
         {
+            "public_demo": bool(access.host),
             "cohorts": [c["name"] for c in COHORTS],
             "slides": SLIDES,
             "has_atlas": (ROOT / "reports/atlas_manifest.json").is_file(),
@@ -459,6 +467,8 @@ def open_native(kind, output, target):
 
 @app.post("/api/knowledge")
 def api_knowledge():
+    if access.host:
+        return jsonify(error="知識グラフはローカル専用です。"), 403
     query = request.get_json(silent=True)
     if not isinstance(query, dict):
         return jsonify(error="JSON object required"), 400
@@ -479,6 +489,12 @@ def research(sid, kind=None):
     if not isinstance(data, dict):
         return jsonify(error="JSON object required"), 400
     try:
+        if access.host:
+            if (kind == "zip" or data.get("caption") or data.get("open_in")
+                    or "image_roi" in data or data.get("engine") == "local"):
+                return jsonify(error="この機能はローカル専用です。"), 403
+            if request.path.endswith("/chat"):
+                data["engine"] = "offline"
         if kind or request.path.endswith("/chat"):
             token = data.get("analysis_id")
             result = None

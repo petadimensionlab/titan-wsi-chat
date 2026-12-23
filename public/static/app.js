@@ -17,6 +17,16 @@ async function api(path, body) {
 async function init() {
   clearChat();
   const data = await api('/api/slides');
+  if (data.public_demo) {
+    $('engine').value = 'offline';
+    $('engine').disabled = $('lookupButton').disabled = true;
+    $('preset').parentElement.hidden = $('model').hidden = true;
+    $('native').closest('details').hidden = $('caption').parentElement.hidden = true;
+    document.querySelectorAll('a[href="/rna"], #research, [data-format="zip"], #art + small, #lookup, #lookup + small, #knowledge h2')
+      .forEach(el => el.hidden = true);
+    $('lookupStatus').textContent = '知識グラフの検索はローカル専用です。';
+    document.querySelector('header span.rounded-md').textContent = '認証済み・合成デモ';
+  }
   SLIDES = data.slides;
   if (data.has_atlas) loadAtlas();
   $('summaryLink').hidden = !data.has_summary;
