@@ -91,4 +91,17 @@ export TITAN_TELEGRAM_CHAT_ID=123456789
 
 トークンだけを書いた非公開ファイルを用意し、パスと通知先を設定してビューアを再起動します。既存のMac公開版を `mac_cloudflare.py connect` で起動する場合は、その前に設定します。Macのネイティブ起動では、専用ファイルに代えて `TITAN_TELEGRAM_HERMES_ENV_FILE` にHermesの `.env` のパスを指定できます。読み取る設定項目は `TELEGRAM_BOT_TOKEN` です。Dockerでは専用のトークンファイルを用意し、`compose.telegram.yaml` を追加し、コンテナのユーザー（UID 10001）が読み取れるよう、ホストで必要最小限の権限を付けます。Telegram Bot APIへ受付番号・分類・入力本文を送ります。失敗時は約30秒ごとに再試行します。通信断などで送達結果が不明な場合は同じ受付番号が再送されることがあります。過去の保存済みリクエストは自動送信されません。
 
+### Hermesが設定済みの別のMacで起動する場合
+
+リポジトリを更新し、次の設定を行ったシェルからビューアを起動します。下のチャットIDは例です。通知を受ける管理者のチャットIDに置き換えてください。
+
+```sh
+git pull --ff-only
+export TITAN_TELEGRAM_HERMES_ENV_FILE="$HOME/.hermes/.env"
+export TITAN_TELEGRAM_CHAT_ID=123456789
+./run_viewer.sh --demo
+```
+
+Cloudflare公開版を起動する場合は、同じ環境変数を設定したシェルから、この文書の `mac_cloudflare.py connect` 手順を実行します。専用のトークンファイルも設定している場合は、`TITAN_TELEGRAM_BOT_TOKEN_FILE` の設定が優先されます。
+
 Keep the bot token in a dedicated secret file outside Git. Set the file path and numeric chat ID, then restart the viewer. Use the optional Compose overlay to mount the file read-only. The receiver needs to have started the bot or authorized it to post in the group. Hermes can share the same Telegram bot, and the viewer sends plain text to the Telegram Bot API directly. The inbox retries queued requests without attaching slides, analysis logs or chat.
