@@ -74,7 +74,8 @@ class ViewerTests(unittest.TestCase):
     def test_public_demo(self):
         public = "viewer.example.org"
         headers = {"Origin": "https://" + public, "Cf-Access-Jwt-Assertion": "mock-token"}
-        with patch.object(self.viewer.access, "host", public), \
+        with patch.dict(os.environ, TITAN_PUBLIC_CHAT=""), \
+                patch.object(self.viewer.access, "host", public), \
                 patch.object(self.viewer.access, "accepts", return_value=True):
             self.assertTrue(self.client.get("/api/slides", headers=headers).json["public_demo"])
             for route, data in [("knowledge", {}), ("slide/0/chat", {"engine": "local"}),
@@ -86,6 +87,44 @@ class ViewerTests(unittest.TestCase):
             self.assertEqual(self.client.post(url, json={"message": "summary"}).status_code, 403)
             r = self.client.post(url, json={"message": "summary"}, headers=headers)
             self.assertEqual(r.json["engine"], "offline")
+
+    def test_public_strata_text_only(self):
+        public = "viewer.example.org"
+        headers = {"Origin": "https://" + public, "Cf-Access-Jwt-Assertion": "mock-token"}
+        url = "/api/slide/0/chat"
+        with patch.dict(os.environ, TITAN_PUBLIC_CHAT="strata",
+                        TITAN_LLM_URL="http://127.0.0.1:18970/v1", TITAN_LLM_MODEL="demo-model"), \
+                patch.object(self.viewer.access, "host", public), \
+                patch.object(self.viewer.access, "accepts", return_value=True), \
+                patch("chat_local._local", return_value="text response") as local:
+            slides = self.client.get("/api/slides", headers=headers)
+            self.assertEqual(slides.json["public_model"], "demo-model")
+            with self.viewer._public_generation:
+                busy = self.client.post(url, json={"message":"summary"}, headers=headers)
+                self.assertEqual(busy.status_code, 429)
+                local.assert_not_called()
+            for engine in ("local", "auto"):
+                with self.subTest(engine=engine):
+                    local.reset_mock()
+                    body = {"message": "summary", "engine": engine, "model": "client-override"}
+                    response = self.client.post(url, json=body, headers=headers)
+                    self.assertEqual(response.status_code, 200)
+                    self.assertEqual(response.json["engine"], "local")
+                    self.assertEqual(response.json["answer"], "text response")
+                    local.assert_called_once()
+                    self.assertEqual(local.call_args.args[3:], ("demo-model", None))
+            local.reset_mock()
+            body = {"message": "summary", "engine": "offline"}
+            response = self.client.post(url, json=body, headers=headers)
+            self.assertEqual(response.status_code, 200)
+            self.assertEqual(response.json["engine"], "offline")
+            local.assert_not_called()
+            for engine in ("local", "auto", "offline"):
+                with self.subTest(image_engine=engine):
+                    body = {"message": "describe", "engine": engine, "image_roi": [0, 0, 256, 256]}
+                    response = self.client.post(url, json=body, headers=headers)
+                    self.assertEqual(response.status_code, 403)
+                    local.assert_not_called()
 
     def test_image_opt_in(self):
         with patch.object(self.viewer, "respond", return_value={}) as mock:

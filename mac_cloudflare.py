@@ -4,6 +4,7 @@ import os
 import plistlib
 import re
 import shutil
+import secrets
 import subprocess
 import sys
 import time
@@ -19,6 +20,36 @@ STATE = HOME / ".cloudflared"
 DOMAIN = f"gui/{os.getuid()}"
 BASE = "org.titanviewer.pathology"
 PORT = 8710
+STRATA_PORT = 18970
+STRATA_BIN = Path("/Applications/Strata.app/Contents/Resources/control/bin/strata")
+STRATA_KEY = STATE / "pathology-strata.key"
+
+
+def strata_profile(model):
+    if not re.fullmatch(r"[a-zA-Z0-9][a-zA-Z0-9_-]{0,99}", model) or "cloud" in model.lower():
+        raise ValueError("Invalid Strata profile name")
+    profile = HOME / ".local/share/strata/install" / f"strata-{model}.json"
+    if not profile.is_file() or not STRATA_BIN.is_file():
+        raise ValueError("Install the Strata application and model first")
+    return profile
+
+
+def start_strata(model):
+    strata_profile(model)
+    if not STRATA_KEY.exists():
+        with os.fdopen(os.open(STRATA_KEY, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600), "w") as f:
+            f.write(secrets.token_hex(32))
+    start("strata", [str(ROOT / ".venv/bin/python"), str(Path(__file__).resolve()),
+                     "serve-strata", "--strata", model], {})
+
+
+def serve_strata(model):
+    profile = strata_profile(model)
+    os.environ["STRATA_API_KEY"] = STRATA_KEY.read_text().strip()
+    os.execv(str(STRATA_BIN), [str(STRATA_BIN), "serve", "--profile", str(profile),
+                              "--host", "127.0.0.1", "--port", str(STRATA_PORT),
+                              "--offline", "--max-queue", "2", "--quiet"])
+
 
 
 def stop(name):
@@ -68,14 +99,18 @@ def verify_origin():
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("action", choices=["lock", "connect", "stop"])
+    parser.add_argument("action", choices=["lock", "connect", "stop", "serve-strata"])
     parser.add_argument("--host")
+    parser.add_argument("--strata", metavar="MODEL")
     parser.add_argument("--team")
     parser.add_argument("--aud")
     parser.add_argument("--tunnel")
     args = parser.parse_args()
     if sys.platform != "darwin":
         parser.error("macOS only")
+    if args.action == "serve-strata":
+        serve_strata(args.strata)
+        return
     if args.action != "stop" and not re.fullmatch(r"[a-z0-9-]+(?:\.[a-z0-9-]+)+", args.host or ""):
         parser.error("Provide the exact DNS hostname")
     os.umask(0o077)
@@ -84,6 +119,7 @@ def main():
     if args.action == "stop":
         stop("tunnel")
         stop("origin")
+        stop("strata")
         return
     env = dict(TITAN_PUBLIC_HOST=args.host, TITAN_PORT=str(PORT), PYTHONUNBUFFERED="1")
     if args.action == "lock":
@@ -106,8 +142,16 @@ def main():
         config.write_text(template)
         cmd = [binary, "tunnel", "--config", str(config)]
         subprocess.run(cmd + ["ingress", "validate"], check=True)
+    if args.strata and args.action == "connect":
+        strata_profile(args.strata)
+        env.update(TITAN_PUBLIC_CHAT="strata", TITAN_LLM_MODEL=args.strata,
+                   TITAN_LLM_URL=f"http://127.0.0.1:{STRATA_PORT}/v1",
+                   TITAN_LLM_KEY_FILE=str(STRATA_KEY))
     stop("tunnel")
     stop("origin")
+    stop("strata")
+    if "TITAN_PUBLIC_CHAT" in env:
+        start_strata(args.strata)
     start("origin", [str(ROOT / ".venv/bin/python"), str(ROOT / "app.py"), "--demo"], env)
     verify_origin()
     print("Origin rejects anonymous requests on loopback port", PORT)

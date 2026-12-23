@@ -42,7 +42,7 @@ cloudflared tunnel --config ~/.cloudflared/titan.yml run titan-viewer
 
 ビルド済みのアプリと .venv、cloudflared が必要です。上記の手動起動の代わりに、手順1と2で準備した Access アプリと名前付き Tunnel を使用します。DNS は手順4の route dns で設定します。下のホスト、チーム、AUD、UUID は実値に置き換えてください。ホスト全体の Access 保護とキャッシュ除外を先に設定してください。許可ポリシーがない場合、ログイン後も拒否されます。
 
-The helper registers two per-user LaunchAgents. It runs a separate synthetic origin on 127.0.0.1 port 8710, checks for HTTP 403 on anonymous requests and starts the connector. It does not configure the Cloudflare account, Access policies, cache rules or DNS. Use only one instance of this helper per user. The existing local app on 8700 remains independent.
+The helper registers two per-user LaunchAgents and an optional third for Strata. It runs a separate synthetic origin on 127.0.0.1 port 8710, checks for HTTP 403 on anonymous requests and starts the connector. It does not configure the Cloudflare account, Access policies, cache rules or DNS. Use only one instance of this helper per user. The existing local app on 8700 remains independent.
 
 ```sh
 # Optional preflight. Stop the connector and reject all users.
@@ -54,10 +54,20 @@ launchctl print "gui/$(id -u)/org.titanviewer.pathology.origin"
 launchctl print "gui/$(id -u)/org.titanviewer.pathology.tunnel"
 curl -I http://127.0.0.1:8710/api/slides
 curl -I https://viewer.example.org/api/slides
-# Stop both jobs and remove their login items. DNS and Access remain configured.
+# Stop all managed jobs and remove their login items. DNS and Access remain configured.
 .venv/bin/python mac_cloudflare.py stop
 ```
 
-ログアウト、電源オフ、スリープ、ネットワーク断の間は配信できません。ログイン時に再起動します。プロジェクトの移動後は connect を再実行します。設定とログは ~/.cloudflared、起動項目は ~/Library/LaunchAgents に保存します。公開版のチャットは定型回答のみです。ローカル LLM、知識グラフ検索、VectorCraft ZIP、Mac アプリ起動、RNA 解析、Colab、文献調査、翻訳、Open WebUI 連携はローカル版専用です。
+ログアウト、電源オフ、スリープ、ネットワーク断の間は配信できません。ログイン時に再起動します。プロジェクトの移動後は connect を再実行します。設定とログは ~/.cloudflared、起動項目は ~/Library/LaunchAgents に保存します。公開版は既定では定型回答のみです。下記の設定で Strata を選べます。知識グラフ検索、VectorCraft ZIP、Mac アプリ起動、RNA 解析、Colab、文献調査、翻訳、Open WebUI 連携はローカル版専用です。
 
-The Mac must stay logged in, awake and connected. Re-run connect after moving the project. Public chat uses offline templates. Local models, knowledge graph queries, native apps, VectorCraft ZIP, RNA, Colab, research, translation and Open WebUI are unavailable from the public origin.
+The Mac must stay logged in, awake and connected. Re-run connect after moving the project. Public chat uses templates unless the Strata option below is enabled. Knowledge graph queries, native apps, VectorCraft ZIP, RNA, Colab, research, translation and Open WebUI are unavailable from the public origin.
+
+## Strata をサーバー側で呼び出す / Server-side Strata
+
+Mac で導入済みのモデルを使う場合は、上記の connect コマンドの末尾に `--strata nemochonk-ultra` のようにモデルのプロファイル名を付けます。Strata の `models list` に表示され、~/.local/share/strata/install/strata-MODEL.json が存在するものを選びます。引数なしで再度 connect すると専用の推論サーバーを停止し、定型回答に戻ります。モデルを二重にロードするとメモリを消費するため、Strata デスクトップ側の手動ロードは不要です。
+
+- Mac へのログイン時に Strata CLI を --offline で起動します。127.0.0.1 のポート 18970 に限定し、アプリと推論サーバーは ~/.cloudflared/pathology-strata.key を使用します。この鍵をブラウザに渡したり、ポートを Tunnel に登録したりしないでください。
+- Access 認証後の質問、直近の会話と数値の要約だけをモデルに渡します。ブラウザからの画像添付、モデル変更、ツール実行には対応しません。チャット通信は Cloudflare を経由します。個人情報は入力しないでください。
+- 起動直後のロード中や応答失敗時には警告と定型回答を表示します。画面に「Strata · モデル名」が付いた回答が実際の推論です。同時に実行できる質問は1件です。
+
+Append `--strata MODEL` to connect for a fixed, installed Strata profile. The optional login job serves text requests on loopback only. Keep the API key private. The label on each response distinguishes model output from the offline fallback. Use connect without the option to disable this service. No separate exposure of the model endpoint is required.

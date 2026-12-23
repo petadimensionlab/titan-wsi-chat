@@ -4,6 +4,7 @@ const esc = value => String(value).replace(/[&<>"']/g, ch => ({
 })[ch]);
 let SLIDES = [], current, viewer, selected, ready, patchData, patchCluster, patchConch;
 let CONCH, TISSUE, roi, analysis, drawing, start, busy, historyLog = [];
+let publicModel = '';
 const overlay = $('overlay');
 const idle = '腫瘍を囲むか、CONCH 推定腫瘍パッチを使用します。';
 async function api(path, body) {
@@ -18,8 +19,18 @@ async function init() {
   clearChat();
   const data = await api('/api/slides');
   if (data.public_demo) {
-    $('engine').value = 'offline';
-    $('engine').disabled = $('lookupButton').disabled = true;
+    publicModel = data.public_model || '';
+    const engine = $('engine');
+    engine.value = publicModel ? 'local' : 'offline';
+    engine.disabled = !publicModel;
+    if (publicModel) {
+      engine.querySelector('[value="auto"]').remove();
+      engine.querySelector('[value="local"]').textContent = 'Strata';
+      const fixed = document.createElement('small');
+      fixed.textContent = 'サーバー固定モデル · ' + publicModel;
+      engine.after(fixed);
+    }
+    $('lookupButton').disabled = true;
     $('preset').parentElement.hidden = $('model').hidden = true;
     $('native').closest('details').hidden = $('caption').parentElement.hidden = true;
     document.querySelectorAll('a[href="/rna"], #research, [data-format="zip"], #art + small, #lookup, #lookup + small, #knowledge h2')
@@ -401,7 +412,7 @@ function controls() {
   $('openKnowledge').hidden = !analysis;
   $('candidateCount').textContent = analysis ? '小型濃染核の候補 '+analysis.count+' 個' : '候補探索は未実行です';
   for (const button of document.querySelectorAll('#exports button, #art button, #native button')) button.disabled = !current || busy || !!drawing;
-  $('vision').disabled = !roi || drawing || busy || $('engine').value === 'offline';
+  $('vision').disabled = !!publicModel || !roi || drawing || busy || $('engine').value === 'offline';
   if ($('vision').disabled) $('vision').checked = false;
   $('fit').disabled = !ready;
   $('draw').disabled = !ready || busy;
@@ -525,7 +536,7 @@ $('compose').onsubmit = async event => {
   const question = $('question').value.trim();
   if (!question || $('send').disabled) return;
   const slide = current;
-  const image_roi = $('vision').checked ? roi : undefined;
+  const image_roi = !publicModel && $('vision').checked ? roi : undefined;
   $('question').value = '';
   busy = true;
   controls();
@@ -534,11 +545,12 @@ $('compose').onsubmit = async event => {
   try {
     const data = await api('/api/slide/'+slide.id+'/chat',{
       message:question,image_roi,history:historyLog.slice(-6),engine:$('engine').value,
-      model:$('model').value.trim() || undefined,analysis_id:analysis?.analysis_id
+      model:publicModel ? undefined : $('model').value.trim() || undefined,analysis_id:analysis?.analysis_id
     });
     if (slide !== current) return;
     pending.remove();
-    message(data.engine === 'local' ? 'ローカル LLM' : 'オフライン（定型）',data.answer);
+    const localLabel = publicModel ? 'Strata · ' + publicModel : 'ローカル LLM';
+    message(data.engine === 'local' ? localLabel : 'オフライン（定型）',data.answer);
     if (data.warning) message('お知らせ',data.warning);
     historyLog.push({role:'user',content:question},{role:'assistant',content:data.answer.slice(0,2000)});
   } catch (err) {

@@ -44,6 +44,23 @@ STATIC = Path(__file__).resolve().parent / "dist"
 TILE = 256
 DEMO = __name__ == "__main__" and "--demo" in sys.argv
 access = Access()
+
+
+def public_model():
+    if access.host and os.getenv("TITAN_PUBLIC_CHAT") == "strata":
+        model = os.getenv("TITAN_LLM_MODEL")
+        if not model or not os.getenv("TITAN_LLM_URL"):
+            raise RuntimeError("Configure a fixed loopback Strata model and endpoint")
+        return model
+    return None
+
+
+_public_generation = threading.BoundedSemaphore(1)
+if public_model() and os.getenv("TITAN_LLM_KEY_FILE"):
+    os.environ["TITAN_LLM_KEY"] = Path(os.environ["TITAN_LLM_KEY_FILE"]).read_text().strip()
+    if not os.environ["TITAN_LLM_KEY"]:
+        raise RuntimeError("Empty Strata key")
+
 if access.host and not DEMO:
     raise RuntimeError("Cloudflare mode requires --demo. Refusing to discover local slides.")
 if DEMO:
@@ -340,6 +357,7 @@ def api_slides():
     return jsonify(
         {
             "public_demo": bool(access.host),
+            "public_model": public_model(),
             "cohorts": [c["name"] for c in COHORTS],
             "slides": SLIDES,
             "has_atlas": (ROOT / "reports/atlas_manifest.json").is_file(),
@@ -491,10 +509,11 @@ def research(sid, kind=None):
     try:
         if access.host:
             if (kind == "zip" or data.get("caption") or data.get("open_in")
-                    or "image_roi" in data or data.get("engine") == "local"):
+                    or "image_roi" in data or (data.get("engine") == "local" and not public_model())):
                 return jsonify(error="この機能はローカル専用です。"), 403
             if request.path.endswith("/chat"):
-                data["engine"] = "offline"
+                data["model"] = public_model()
+                data["engine"] = "local" if data["model"] and data.get("engine") != "offline" else "offline"
         if kind or request.path.endswith("/chat"):
             token = data.get("analysis_id")
             result = None
@@ -527,6 +546,13 @@ def research(sid, kind=None):
                 buf = io.BytesIO()
                 crop.save(buf, "JPEG", quality=92)
                 image_url = "data:image/jpeg;base64," + base64.b64encode(buf.getvalue()).decode()
+            if access.host and data["engine"] == "local":
+                if not _public_generation.acquire(blocking=False):
+                    return jsonify(error="Strata が回答を作成中です。少し待ってから再度お試しください。"), 429
+                try:
+                    return jsonify(respond({**rec, **metrics(rec)}, data, result))
+                finally:
+                    _public_generation.release()
             return jsonify(respond({**rec, **metrics(rec)}, data, result, image_url))
 
         if not rec["has_image"]:
