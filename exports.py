@@ -111,7 +111,13 @@ def speak(text, path):
         res = conn.getresponse()
         if res.status != 200:
             raise ValueError("Irodori の音声生成に失敗しました。")
-        path.write_bytes(res.read(32*1024*1024))
+        limit = 32 * 1024 * 1024
+        audio = res.read(limit + 1)
+        if len(audio) > limit or audio[:4] not in (b"RIFF", b"RF64") or audio[8:12] != b"WAVE":
+            raise ValueError("Irodori TTS から有効な WAV を取得できませんでした。")
+        path.write_bytes(audio)
+    except TimeoutError as exc:
+        raise ValueError("Irodori TTS の応答がタイムアウトしました。初回はモデルの取得と読み込みを待って再試行してください。") from exc
     except (OSError, http.client.HTTPException) as exc:
         raise ValueError("Irodori TTS を 127.0.0.1:8088 で起動してください。") from exc
     finally:

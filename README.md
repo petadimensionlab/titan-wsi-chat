@@ -146,7 +146,7 @@ Use **Mac のアプリで開く** to save reports under ~/Downloads/TITAN and op
 
 ### 動画 / Video
 
-ナレーションは [Irodori TTS Server](https://github.com/Aratako/Irodori-TTS-Server) が生成します。OS に合うバックエンドを導入し、同じホストで `--host 127.0.0.1 --port 8088` を指定して起動します。日本語フォントが自動検出されなければ `TITAN_FONT` に指定します。「ナレーション付き MP4」はローカルの FFmpeg で作成します。
+ナレーションは [Irodori TTS Server](https://github.com/Aratako/Irodori-TTS-Server) が生成します。OS に合うバックエンドを導入し、同じホストで `--host 127.0.0.1 --port 8088` を指定して起動します。初回は Irodori のモデル取得が必要です。事前に取得と読み込みを済ませるには Irodori に `IRODORI_PRELOAD=true` を設定します。日本語フォントが自動検出されなければ `TITAN_FONT` に指定します。「ナレーション付き MP4」はローカルの FFmpeg で作成します。
 
 「Colab で動画を作成」はローカル画面でのみ選べます。ログイン済みの Google Colab CLI を使い、確認後にレポートの文字を描いた画像と Irodori のナレーションを送ります。Colab CPU で MP4 を生成し、取得後にランタイムを停止します。この操作に GPU は不要です。出力素材に含まれる解析指標の送信可否を確認してください。
 
