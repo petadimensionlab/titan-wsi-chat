@@ -439,8 +439,8 @@ def api_research():
         return jsonify(error=str(exc)),400
 
 
-NATIVE = {"docx":["Microsoft Word","WordCraft"],"xlsx":["Microsoft Excel"],
-          "csv":["Microsoft Excel"],"pptx":["Microsoft PowerPoint"],"pdf":["PdfCraft","Preview"]}
+NATIVE = {"docx":["Microsoft Word","WordCraft"],"xlsx":["Microsoft Excel","GridCraft"],
+          "csv":["Microsoft Excel","GridCraft"],"pptx":["Microsoft PowerPoint"],"pdf":["PdfCraft","Preview"]}
 
 
 def open_native(kind, output, target):

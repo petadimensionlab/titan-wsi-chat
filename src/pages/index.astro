@@ -78,8 +78,9 @@ import '../style.css';
         <details class="mt-2"><summary>Mac のアプリで開く</summary>
           <small>Downloads/TITAN に保存して起動します。対応アプリのインストールが必要です。</small>
           <div id="native" class="flex gap-1 flex-wrap">
-            {Object.entries({"Microsoft Word":"docx","WordCraft":"docx","Microsoft Excel":"xlsx","Microsoft PowerPoint":"pptx","PdfCraft":"pdf","Preview":"pdf"}).map(([name,ext]) =>
-              <button disabled data-format={ext} data-app={name}>{name}</button>)}
+            {Object.entries({"Microsoft Word":"docx","WordCraft":"docx","Microsoft Excel":"xlsx","GridCraft":"xlsx","Microsoft PowerPoint":"pptx","PdfCraft":"pdf","Preview":"pdf"}).map(([name,ext]) =>
+              <button disabled data-format={ext} data-app={name}>{name === "GridCraft" ? "GridCraft XLSX" : name}</button>)}
+            <button disabled data-format="csv" data-app="GridCraft">GridCraft CSV</button>
           </div>
         </details>
         <h2 class="mt-3">Graphical Abstract</h2>

@@ -5,10 +5,10 @@
 | 工程 | 実装 | 確認方法と限界 |
 |---|---|---|
 | 1. 画像と質問 | Astro、Tailwind、OpenSlide、TITAN 結果、Ollama、Open WebUI 互換 API | 合成 WSI で矩形・CONCH・質問を検証。Open WebUI 本体の実地試験は未実施 |
-| 2. 免疫細胞の探索 | 候補核、マーカー別集計、T/B/NK 文献グラフ | 仮想染色と実測を分離。GigaTIME 自体の配布・実行を含めない |
-| 3. RNA と摂動 | NNLS、BayesPrism、h5ad、CellGemma、Colab ノートブック | 合成入力と公式重みで検証。Colab は未送信。一次免疫細胞や抗腫瘍効果の予測妥当性は未検証 |
+| 2. 免疫細胞の探索 | 候補核、マーカー別集計、T/B/NK 文献グラフ | 仮想染色と実測を分離。Web UI は GigaTIME を実行しません。[別途公式50ペアで検証](VALIDATION.md)し、[形態候補は PanNuke で評価](NUCLEI_VALIDATION.md)しました |
+| 3. RNA と摂動 | NNLS、BayesPrism、h5ad、CellGemma、Colab ノートブック | 合成入力と公式重みで検証。Colab T4 で合成入力の短縮推論を確認。実データは未送信。一次免疫細胞や抗腫瘍効果の予測妥当性は未検証 |
 | 4. 文献と解釈 | OpenAlex、SearXNG、Europe PMC、ローカル翻訳、英語 Deep Research | 取得と翻訳を分離。根拠の引用位置と原文を確認。臨床判断に使用しない |
-| 5. 説明資料 | 編集可能な Office ファイル、CSV、PDF、音声、動画、VectorCraft MCP | 実データを含まないデモで形式を検証。ネイティブアプリは任意 |
+| 5. 説明資料 | 編集可能な Office ファイル、CSV、PDF、音声、動画、VectorCraft MCP | 実データを含まないデモで形式を検証。[WordCraft、GridCraft 等で9通りの表示を確認](VALIDATION.md) |
 | 6. 浸潤モデル | 周辺・腫瘍内の 2 区画で個体ベースの Gillespie 法を実行 | 乱数シード、収容力、境界条件、CSV をテスト。個人の将来予測や画像からの自動較正は行わない |
 | 7. 公開 | 入力を除外したソース公開、任意の Cloudflare Tunnel と Access | 外部サイトは別途ホスト、認証、利用者規程の確認が必要 |
 

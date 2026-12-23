@@ -22,6 +22,22 @@ class ViewerTests(unittest.TestCase):
             spec.loader.exec_module(cls.viewer)
         cls.client = cls.viewer.app.test_client()
 
+    def test_craft_handoff(self):
+        with tempfile.TemporaryDirectory() as tmp, patch.object(Path, "home", return_value=Path(tmp)), \
+                patch("sys.platform", "darwin"), patch("subprocess.run") as launch:
+            launch.return_value.returncode = 0
+            for target, kind in [("GridCraft","xlsx"), ("GridCraft","csv"), ("WordCraft","docx")]:
+                url = "/api/slide/0/export/" + kind
+                body = {"open_in": target}
+                self.assertEqual(self.client.post(url, json=body).status_code, 403)
+                response = self.client.post(url, json=body, headers={"Origin": "http://localhost"})
+                self.assertEqual(response.status_code, 200)
+                path = Path(tmp) / "Downloads" / "TITAN" / response.json["saved"]
+                self.assertEqual(path.suffix, "." + kind)
+                self.assertGreater(path.stat().st_size, 0)
+                self.assertEqual(launch.call_args.args[0], ["/usr/bin/open", "-a", target, str(path)])
+            self.assertEqual(launch.call_count, 3)
+
     def test_slide(self):
         self.assertEqual(self.client.get("/api/slide/0").json["mpp"], 0.5)
         self.assertEqual(self.client.get("/slide/0/tiles/0/0_0.png").mimetype, "image/jpeg")

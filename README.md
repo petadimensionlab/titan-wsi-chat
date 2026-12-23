@@ -1,5 +1,11 @@
 # TITAN WSI Chat
 
+[実画像・実機での検証 / Validation](VALIDATION.md) · [候補核の検出 / PanNuke](NUCLEI_VALIDATION.md)
+
+PanNuke の肺80枚で形態候補の F1 は17.65%でした。GigaTIME の公式50ペアで既知の細胞領域を使った評価では CD20 の実測陽性25個が全て陰性予測でした。免疫細胞の定量には使えません。
+
+On 80 PanNuke lung tiles, the morphology screen achieved 17.65% F1 for inflammatory nuclei. In a separate research evaluation of 50 official GigaTIME pairs using reference cell regions, all 25 measured CD20 positives were missed. Do not use these predictions for immune cell counts.
+
 [日本語](#日本語) · [English](#english) · [操作ガイド HTML](public/static/guide.html) · [Cloudflare](CLOUDFLARE.md) · [GigaTIME / RNA-seq 調査](RESEARCH.md)
 
 [実装計画・検証範囲](IMPLEMENTATION.md) · [RNA / CellGemma](#rna-and-cellgemma)
@@ -116,9 +122,15 @@ export TITAN_CELLGEMMA_DIR="$HOME/models/cellgemma-e4b"
 - 過剰発現と発現ゼロの仮定は、基準の正規化係数を固定し指定遺伝子のみ変更します。ゼロの倍率変更はゼロのままです。ゲノム欠失や下流効果を再現する機能ではありません。CellGemma の抑制は Jurkat または K562、活性化は Norman のデコーダーを使用します。活性化プロンプトは公式例にない実験的な形式です。上位変化は抗腫瘍効果の順位を意味しません。
 - Use protein-coding HGNC symbols. Local inference uses the [CellGemma model card](https://huggingface.co/google/cellgemma-e4b) workflow, an assay-specific decoder and a log1p(CP10K) difference. Activation is experimental. Knockdown is distinct from genomic deletion. The fold and zero scenarios only change one expression value. Responses extrapolated to patient tissue, bulk-derived profiles or primary immune cells are unvalidated. No treatment benefit is predicted. Adapted prompt and decoder code are covered by the [Apache license](CellGemma-LICENSE.txt).
 
+### macOS で開く / Open on macOS
+
+「Mac のアプリで開く」から WordCraft（DOCX）、GridCraft（XLSX / CSV）を選べます。ローカル環境専用です。保存先は ~/Downloads/TITAN です。
+
+Use **Mac のアプリで開く** to save reports under ~/Downloads/TITAN and open DOCX in WordCraft or XLSX / CSV in GridCraft. Install the apps first. This option is local only.
+
 ### Colab
 
-[Google Colab CLI](https://github.com/googlecolab/colab-cli) をインストールし、同じユーザーで事前にログインします。CellGemma の操作を選び「ノートブックを準備」でローカル生成します。ダウンロードした ipynb に復元可能な正規化発現データが入ります。送信・料金に同意してから L4 または A100 を選び、最終確認します。実行時は一時 Python スクリプトに変換して colab run に渡します。強制終了時は colab sessions で残存セッションを確認してください。
+[Google Colab CLI](https://github.com/googlecolab/colab-cli) をインストールし、同じユーザーで事前にログインします。CellGemma の操作を選び「ノートブックを準備」でローカル生成します。ダウンロードした ipynb に復元可能な正規化発現データが入ります。送信・料金に同意してから L4、A100 または実験用 T4（4ビット量子化）を選び、最終確認します。実行時は一時 Python スクリプトに変換して colab run に渡します。強制終了時は colab sessions で残存セッションを確認してください。
 
 Preparing a notebook is local. The notebook contains sensitive data. A separate confirmation is required to send code, normalized expression and options to Google, with possible GPU charges. Authenticate the CLI in a terminal first. The app never accepts arbitrary uploaded notebook code. A prepared job expires after 15 minutes and is single-use.
 
