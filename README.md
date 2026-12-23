@@ -1,6 +1,8 @@
 # TITAN WSI Chat
 
-Linux・Docker Composeでの起動は [Linux導入手順 / Linux deployment](LINUX.md) を参照してください。
+Linux・Docker Composeでの起動は [Linux導入手順 / Linux deployment](LINUX.md) を参照してください。Linux版は一時アップロードと、事前配置した画像・TITAN結果の読み取り専用マウントに対応します。
+
+On Linux, the viewer supports temporary browser-scoped image uploads and a read-only mount for preloaded images and TITAN results.
 
 [実画像・実機での検証 / Validation](VALIDATION.md) · [候補核の検出 / PanNuke](NUCLEI_VALIDATION.md)
 
