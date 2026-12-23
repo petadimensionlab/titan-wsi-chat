@@ -80,7 +80,7 @@ class ChatTests(unittest.TestCase):
             content = body["messages"][-1]["content"]
             self.assertIn("describe", content)
             self.assertEqual(body["messages"][-1]["images"], ["/9j/2Q=="])
-            self.assertFalse(body["think"])
+            self.assertEqual(body["think"], model.startswith("qwen3-vl:"))
             self.assertEqual(http.request.call_args.args[1], "/api/chat")
             self.assertIn("H&E", body["messages"][0]["content"])
         response.status = 400

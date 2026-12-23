@@ -41,7 +41,7 @@ Irodori TTS Serverのソースを別フォルダーに取得し、`IRODORI_SOURC
 IRODORI_SOURCE=/absolute/path/to/Irodori-TTS-Server docker compose -f compose.yaml -f compose.tts.yaml up -d --build viewer irodori
 ```
 
-The optional overlay builds the upstream CPU server and downloads its model into a named volume. Colab jobs also require an authenticated CLI. Build with `WITH_COLAB_CLI=1 docker compose build viewer` to add the CLI. Authenticate inside the local container with your own OAuth configuration. The image does not include OAuth credentials.
+The optional overlay builds the upstream CPU server and downloads its model into a named volume. Colab jobs also require an authenticated CLI. Build with `WITH_COLAB_CLI=1 docker compose build viewer` to add the CLI. Authenticate inside the local container with your own OAuth configuration. The image does not include OAuth credentials. BayesPrism and local CellGemma need their own optional R or Python dependencies and private reference mounts. They are outside the default image.
 
 ## Cloudflare Access
 
@@ -57,3 +57,19 @@ docker compose exec ollama ollama pull gemma4:e4b
 ```
 
 Start the Access application and allowlist before routing DNS. The public viewer shares the local Ollama service, fixes the text model on the server and uses demo data. See [Cloudflare setup](CLOUDFLARE.md) for access policy and account management.
+
+## 軽量モデルの確認 / Small-model check
+
+Ollama 0.40.25を使用し、Apple M3 Max上で合成の文章3問と公開PanNuke肺組織3視野を同じビューア用プロンプトで比較しました。再現用の `compare_ollama.py` はローカルのOllamaだけを呼び出します。下記の時間はLinux機の測定値ではありません。
+
+| モデル | 確認結果 |
+|---|---|
+| Qwen3 1.7B（1.4 GB） | 画像全体、ROI、形態候補の核数を区別。割合の問題では25%を答えた一方で、CONCHの腫瘍パッチ比率をリンパ組織への隣接率と誤認 |
+| Qwen3-VL 2B（1.9 GB） | 推論枠を増やすと3画像で主な色と暗い点を説明。1画像で暗い点の偏りを捉えず、核と断定する傾向。11〜19秒 |
+| Gemma 4 E4B（9.6 GB） | 文章3問で数値、単位と対象、記録されていない項目を区別。画像3視野を説明し、観察範囲の限界を明記。画像の応答は4秒前後 |
+
+軽量モデルも選べますが、この比較では同等と判断できないため、既定はGemma 4 E4Bです。実機の速度や診断精度を保証する評価ではありません。
+
+```sh
+.venv/bin/python compare_ollama.py --text qwen3:1.7b gemma4:e4b --vision qwen3-vl:2b gemma4:e4b
+```

@@ -170,7 +170,7 @@ def _local(ctx, message, history, model, image_url):
         "density per mm². State sampling limits. Neither patches nor nuclei confirm immune cells or "
         "infiltration. Cite sources and values. Reply concisely, plain text.\n" + json.dumps(ctx)
     )
-    if "qwen3" in model.lower() and "-vl" not in model.lower():
+    if port != 11434 and "qwen3" in model.lower() and "-vl" not in model.lower():
         message += "\n/no_think"
     content = message if image_url is None else [
         {"type": "text", "text": message},
@@ -184,8 +184,10 @@ def _local(ctx, message, history, model, image_url):
         if image_url:
             messages[-1]["images"] = [image_url.split(",", 1)[1]]
         path = "/api/chat"
-        body = json.dumps(dict(model=model, stream=False, think=False, messages=messages,
-                               options=dict(temperature=0, num_predict=768, num_ctx=4096)))
+        reasoning = model.lower().startswith(("qwen3:", "qwen3-vl:")) and "instruct" not in model.lower()
+        options = (dict(temperature=0.6, seed=42, num_predict=2500, num_ctx=8192) if reasoning else
+                   dict(temperature=0, num_predict=768, num_ctx=4096))
+        body = json.dumps(dict(model=model, stream=False, think=reasoning, messages=messages, options=options))
     else:
         path = "/v1/chat/completions"
         body = json.dumps(dict(model=model, stream=False, temperature=0.1,
