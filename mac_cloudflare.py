@@ -1,4 +1,4 @@
-"""Set up the local, synthetic-only origin on macOS. Never creates DNS or Access policies."""
+"""Set up the local, isolated demo origin on macOS. Never creates DNS or Access policies."""
 import argparse
 import os
 import plistlib
@@ -102,6 +102,7 @@ def main():
     parser.add_argument("action", choices=["lock", "connect", "stop", "serve-strata"])
     parser.add_argument("--host")
     parser.add_argument("--strata", metavar="MODEL")
+    parser.add_argument("--pannuke", action="store_true", help="Include verified public lung tiles")
     parser.add_argument("--team")
     parser.add_argument("--aud")
     parser.add_argument("--tunnel")
@@ -122,6 +123,17 @@ def main():
         stop("strata")
         return
     env = dict(TITAN_PUBLIC_HOST=args.host, TITAN_PORT=str(PORT), PYTHONUNBUFFERED="1")
+    command = [str(ROOT / ".venv/bin/python"), str(ROOT / "app.py"), "--demo"]
+    if args.pannuke:
+        import reference_samples, tempfile
+        with tempfile.TemporaryDirectory() as tmp:
+            if not reference_samples.load(Path(tmp)):
+                parser.error("Run prepare_pannuke.py first")
+        command.append("--pannuke")
+    for key in ("TITAN_FEEDBACK_TO", "TITAN_SMTP_HOST", "TITAN_SMTP_FROM", "TITAN_SMTP_PORT",
+                "TITAN_SMTP_USER", "TITAN_SMTP_PASSWORD_FILE"):
+        if os.getenv(key):
+            env[key] = os.environ[key]
     if args.action == "lock":
         env["TITAN_ACCESS_LOCKED"] = "1"
     else:
@@ -152,7 +164,7 @@ def main():
     stop("strata")
     if "TITAN_PUBLIC_CHAT" in env:
         start_strata(args.strata)
-    start("origin", [str(ROOT / ".venv/bin/python"), str(ROOT / "app.py"), "--demo"], env)
+    start("origin", command, env)
     verify_origin()
     print("Origin rejects anonymous requests on loopback port", PORT)
     if args.action == "connect":

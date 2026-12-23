@@ -90,6 +90,7 @@ const research = (() => {
       if (active !== task) return;
       if (!response.ok || !data || data.error) throw new Error(data?.error || '調査に失敗しました。');
       display(data);
+      window.titanLog?.('research',{count:data.sources.length});
       el('Status').textContent = '作成完了 ・ 参照文献 '+data.sources.length+' 件';
     } catch (error) {
       if (active === task) el('Status').textContent = error.message;

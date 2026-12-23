@@ -4,7 +4,7 @@
 
 | 工程 | 実装 | 確認方法と限界 |
 |---|---|---|
-| 1. 画像と質問 | Astro、Tailwind、OpenSlide、TITAN 結果、Ollama、Open WebUI 互換 API | 合成 WSI で矩形・CONCH・質問を検証。Open WebUI 本体の実地試験は未実施 |
+| 1. 画像と質問 | Astro、Tailwind、OpenSlide、TITAN 結果、Ollama、Open WebUI 互換 API | 合成 WSI で矩形・CONCH・質問を検証。PanNuke の肺組織3視野で核の参照情報、矩形解析、ZIP 保存を確認。Open WebUI 本体の実地試験は未実施 |
 | 2. 免疫細胞の探索 | 候補核、マーカー別集計、T/B/NK 文献グラフ | 仮想染色と実測を分離。Web UI は GigaTIME を実行しません。[別途公式50ペアで検証](VALIDATION.md)し、[形態候補は PanNuke で評価](NUCLEI_VALIDATION.md)しました |
 | 3. RNA と摂動 | NNLS、BayesPrism、h5ad、CellGemma、Colab ノートブック | 合成入力と公式重みで検証。Colab T4 で合成入力の短縮推論を確認。実データは未送信。一次免疫細胞や抗腫瘍効果の予測妥当性は未検証 |
 | 4. 文献と解釈 | OpenAlex、SearXNG、Europe PMC、ローカル翻訳、英語 Deep Research | 取得と翻訳を分離。根拠の引用位置と原文を確認。臨床判断に使用しない |
@@ -22,7 +22,7 @@ node --test test_simulation.mjs
 ./run_viewer.sh --demo
 ```
 
-テストは合成データと模擬応答を使います。実際のクラウド GPU や外部 API は呼び出しません。対話テストでは、デモスライドの 24 パッチ、推定腫瘍の 8 パッチ、選択範囲の変更、スライドの切り替え、結果の保存を順に確認します。
+標準テストは合成データと模擬応答を使います。prepare_pannuke.py で公開画像を準備済みの場合は、実画像と参照核を使うテストも実行します。実際のクラウド GPU や外部 API は呼び出しません。対話テストでは、デモスライドの 24 パッチ、推定腫瘍の 8 パッチ、選択範囲の変更、スライドの切り替え、結果の保存を順に確認します。
 
 ## 情報の流れ
 

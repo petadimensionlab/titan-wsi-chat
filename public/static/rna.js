@@ -144,6 +144,9 @@ $('rnaForm').onsubmit = async event => {
   try {
     const data = await request('/api/rna',{method:'POST',body});
     render(data);
+    window.titanLog?.('rna',{mode:body.get('source'),count:data.genes,total:data.n});
+    if (body.get('source')==='bulk') window.titanLog?.('rna',{mode:body.get('method')});
+    if (body.get('mode')) window.titanLog?.('rna',{mode:body.get('mode')});
     if (body.get('gene')) { $('query').value = body.get('gene'); previewSearch(); }
   } catch (err) {
     result.textContent = '解析を完了できませんでした。';
@@ -162,6 +165,7 @@ for (const button of $('cells').children) button.onclick = async () => {
       method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({cell,query})
     });
     if (version !== searchVersion) return;
+    window.titanLog?.('knowledge',{count:data.total});
     list.textContent = cell+' 細胞 '+query+' ・ '+data.total+' 件中 '+data.items.length+' 件';
     for (const item of data.items) {
       const row = append(list,'div','','entry');
@@ -205,6 +209,7 @@ for (const button of $('providers').children) button.onclick = async () => {
       method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({gene,provider})
     });
     if (version !== literatureVersion) return;
+    window.titanLog?.('literature',{count:data.items.length});
     list.textContent = data.query+' ・ '+data.items.length+' 件';
     for (const item of data.items) {
       const row = append(list,'div','','entry');
@@ -328,6 +333,7 @@ $('translate').onclick = async () => {
       } else translated.value += text;
       ++done;
     }
+    window.titanLog?.('translation',{count:done});
     progress.textContent = '翻訳完了　'+done+' / '+chunks.length+' 区間';
     $('copyTranslation').disabled = $('downloadTranslation').disabled = false;
   } catch (err) {
@@ -414,6 +420,7 @@ $('runColab').onclick = async () => {
     render(data);
     $('query').value = $('gene').value.trim();
     previewSearch();
+    window.titanLog?.('colab',{engine:'gpu',count:data.genes});
     $('colabStatus').textContent = 'Colab の解析結果を表示しました。';
   } catch (err) {
     $('colabStatus').textContent = err.message;

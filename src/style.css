@@ -82,3 +82,11 @@ textarea { display:block; width:100%; resize:vertical; max-height:20vh; outline:
 #relations a { display:inline-block; font-size:12px; margin-right:8px }
 #openKnowledge { color:var(--accent); margin-bottom:5px }
 #exports button { font-size:12px; padding:6px 8px }
+#patchTools,#referenceTools { display:contents }
+#referenceTools strong { color:var(--accent) }
+#referenceLegend { padding:8px 12px; background:#f7fafc; border-bottom:1px solid var(--line); max-height:22%; overflow:auto }
+#referenceCounts { display:flex; flex-wrap:wrap; gap:4px 12px; font-size:12px }
+#referenceCounts span { display:inline-flex; align-items:center; gap:5px }
+#referenceCounts i { border:2px solid; border-radius:50%; width:11px; height:11px }
+#referenceSource { display:block; margin-top:4px }
+#referenceROI { color:var(--accent); border-color:#78b7ac }

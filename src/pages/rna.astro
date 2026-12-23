@@ -1,4 +1,5 @@
 ---
+import SessionTools from '../SessionTools.astro';
 import Research from '../Research.astro';
 import '../rna.css';
 ---
@@ -13,6 +14,7 @@ import '../rna.css';
 <header class="flex items-center bg-slate-900 text-white">
   <a href="/">← TITAN 画像ビューア</a>
   <span class="ml-auto rounded-md bg-teal-900 px-2 py-1 text-xs text-teal-100">研究用</span>
+  <SessionTools />
 </header>
 <main>
   <div class="flex flex-wrap items-center gap-3">

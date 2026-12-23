@@ -30,7 +30,22 @@ def scenes(rec, analysis):
         lines.append("予測クラス　" + t["pred"])
     for name, value in list(t.get("scores", {}).items())[:3]:
         lines.append(f"{name} の予測スコア　{value:.3g}")
-    yield "TITAN の記録", lines or ["表示できる予測値がありません。"]
+    if ref := ctx.get("reference"):
+        yield "PanNuke 公開画像", [
+            f"肺組織　fold 1　行 {ref['row']}（0始まり）",
+            "Gamper et al. 2019, 2020 / RationAI",
+            "CC BY-NC-SA 4.0　非商用研究用",
+            "TITAN・CONCH の予測記録はありません。"]
+        for key, scope in (("tile_counts","画像全体"),("roi_counts","選択範囲")):
+            if key in ref:
+                c = ref[key]
+                yield scope + "の参照核", [
+                    f"参照核 {sum(c.values())} 個（炎症性核 {c['inflammatory']} 個）",
+                    f"腫瘍性 {c['neoplastic']} 個、結合組織 {c['connective']} 個",
+                    f"死細胞 {c['dead']} 個、上皮 {c['epithelial']} 個",
+                    "重心による集計。候補核の検出結果とは別です。"]
+    else:
+        yield "TITAN の記録", lines or ["表示できる予測値がありません。"]
     for key, title in (("conch","CONCH の組織推定"), ("tissue","組織クラスタの構成")):
         fields = ctx.get(key, {})
         labels = {"frac_tumor":"腫瘍" if key == "conch" else "腫瘍・上皮",
@@ -41,7 +56,7 @@ def scenes(rec, analysis):
         if lines:
             yield title, lines[:4] + ["パッチ単位の推定値です。"]
     if analysis:
-        scope = "手動で指定した範囲"
+        scope = "指定した範囲"
         if analysis["mode"] == "tumor":
             scope = f"推定腫瘍パッチ {analysis['total_patches']} 枚中 {len(analysis['regions'])} 枚"
         yield "小型濃染核の探索", [

@@ -30,6 +30,18 @@ npm run build
 
 [ビューア](http://127.0.0.1:8700/) で synthetic.svs を選択し、「オフライン（定型）」で「解析結果を要約して」を押します。デモは画像、予測値、マーカーを一時ディレクトリに合成します。実データは同梱しません。「使い方」で初心者向けガイドを開けます。
 
+### 公開サンプルの取得 / Public research examples
+
+```sh
+.venv/bin/python -m pip install pyarrow
+.venv/bin/python prepare_pannuke.py --download
+./run_viewer.sh --demo --pannuke
+```
+
+[PanNuke](https://warwick.ac.uk/fac/cross_fac/tia/data/pannuke/) の [RationAI 変換版](https://huggingface.co/datasets/RationAI/PanNuke/tree/1f498f7bd6a85ef5f204c592b41ac881eab61005) fold1（約280 MB）を検証し、炎症性核の多い肺組織タイル3枚を ~/.local/share/titan-viewer/pannuke に抽出します。元の画像座標系は各タイル左上原点、単位はピクセルです。核マスクから重心と輪郭を計算し、炎症性核の重心を最多数含む128角を参照 ROI とします。病理医による腫瘍指定や WSI 上の絶対座標は含みません。選択例のため頻度推定には使えません。画像と派生物は [CC BY-NC-SA 4.0](https://creativecommons.org/licenses/by-nc-sa/4.0/)、非商用研究用です。Gamper ほかの [2019年論文、2020年論文](NUCLEI_VALIDATION.md) を引用してください。
+
+「解析ログ」で同一タブの直近500件を CSV / JSON に保存します。画像、会話、ファイル名は記録しません。「改善リクエスト」はサーバー上の ~/Library/Application Support/TITAN Viewer/feedback に保存します。通知の設定は [運用手順](CLOUDFLARE.md) にあります。
+
 ### 機能
 
 - 「チャット」はスライドのパッチ数、対応する予測スコア、組織指標、直近の解析集計を参照します。通常は質問、直近最大 6 メッセージ、許可した指標のみをローカルモデルに渡します。定型モードでは LLM を呼びません。
@@ -82,6 +94,10 @@ export TITAN_WEBUI_KEY="$(openssl rand -hex 32)"
 起動前に同じシェルでキーを安全にコピーします（macOS なら `printf %s "$TITAN_WEBUI_KEY" | pbcopy`）。管理者設定 → Connections → OpenAI に http://127.0.0.1:8700/v1 と同じキーを設定。「解析結果」にある Open WebUI ID と同じモデルを選びます。スライド単位の保存済み指標だけを扱います。再起動後はモデル一覧を更新してください。キーを持つ利用者は全スライドの集計を照会できます。Open WebUI の会話保存、外部モデル、補助タスクの設定を確認してください。Cloudflare モードではこの API を無効化します。
 
 ## English
+
+The optional commands under **Public research examples** verify and extract three 256 px PanNuke lung fields outside the repository. The viewer computes contours, centroids and an example 128 px ROI enriched in inflammatory nuclei from public masks. Coordinates are tile-relative. These are selected research examples, with no tumor boundaries, whole-slide locations or TITAN predictions. Cite Gamper et al. (2019 and 2020). Images and derived annotations are CC BY-NC-SA 4.0 for noncommercial research. The sample ZIP contains the original PNG, JSON, two CSVs and attribution.
+
+Use 解析ログ to export the last 500 actions in this tab to CSV or JSON. The log excludes filenames, messages, search text and gene names. 改善リクエスト saves feedback to the server without attachments. Email requires a configured recipient and either explicit SMTP consent or manual sending from the mail app.
 
 Research viewer for existing TITAN results. Follow **Quick start** above and open [localhost](http://127.0.0.1:8700/). Select the synthetic slide. The Japanese interface includes an offline metric lookup, local chat, OpenSeadragon zoom, PCA and tissue overlays, ROI screening and exports. No patient files, model weights or graph datasets are bundled. This viewer does not run TITAN inference.
 

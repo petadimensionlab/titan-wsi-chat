@@ -254,6 +254,7 @@ function initPage() {
           finish(data.error);
         } else if (data.result) {
           result = data.result;
+          window.titanLog?.('simulation',{seed:result.params.seed,count:result.params.replicates});
           resultTitle.textContent = `${result.params.cell} 細胞 · ${result.params.days} 日間 · ${result.params.replicates} 反復`;
           for (const name of seriesNames) {
             const {low, median, high} = result.summary[name].at(-1);

@@ -5,6 +5,12 @@ const esc = value => String(value).replace(/[&<>"']/g, ch => ({
 let SLIDES = [], current, viewer, selected, ready, patchData, patchCluster, patchConch;
 let CONCH, TISSUE, roi, analysis, drawing, start, busy, historyLog = [];
 let publicModel = '';
+let reference = null;
+const referenceTypes = {
+  inflammatory:['炎症性','#007356'], neoplastic:['腫瘍性','#b50045'],
+  connective:['結合組織','#1548d4'], dead:['死細胞','#443846'], epithelial:['上皮','#a14b00']
+};
+const referenceHint = '参照 ROI を選ぶか、画像上で範囲を指定し、「選択範囲を解析」を押してください。';
 const overlay = $('overlay');
 const idle = '腫瘍を囲むか、CONCH 推定腫瘍パッチを使用します。';
 async function api(path, body) {
@@ -36,7 +42,7 @@ async function init() {
     document.querySelectorAll('a[href="/rna"], #research, [data-format="zip"], #art + small, #lookup, #lookup + small, #knowledge h2')
       .forEach(el => el.hidden = true);
     $('lookupStatus').textContent = '知識グラフの検索はローカル専用です。';
-    document.querySelector('header span.rounded-md').textContent = '認証済み・合成デモ';
+    document.querySelector('header span.rounded-md').textContent = data.has_reference ? '認証済み・合成＋実画像' : '認証済み・合成デモ';
   }
   SLIDES = data.slides;
   if (data.has_atlas) loadAtlas();
@@ -61,7 +67,7 @@ function renderList() {
     btn.className = 'slideItem';
     btn.classList.toggle('active', s === selected);
     btn.title = s.name;
-    const flags = [s.cohort, s.label, s.n_patches && s.n_patches+' patches',
+    const flags = s.reference ? ['PanNuke','公開実画像','参照核あり'] : [s.cohort, s.label, s.n_patches && s.n_patches+' patches',
       !s.has_image && '画像なし', !s.has_h5 && 'h5 なし'].filter(Boolean);
     btn.innerHTML = '<div class="nm">'+esc(s.name)+'</div><div class="sub">'+esc(flags.join(' · '))+'</div>';
     btn.onclick = () => selectSlide(s);
@@ -78,6 +84,15 @@ async function selectSlide(s) {
   viewer?.destroy();
   viewer = current = patchData = patchCluster = patchConch = null;
   busy = ready = false;
+  reference = null;
+  $('showReference').checked = false;
+  $('showReference').disabled = true;
+  $('referenceCounts').textContent = '参照核を読み込み中…';
+  $('referenceSource').textContent = '';
+  $('sampleDownload').removeAttribute('href');
+  if (s.reference) $('sampleDownload').href = '/api/slide/'+s.id+'/sample.zip';
+  $('referenceTools').hidden = $('referenceLegend').hidden = $('referenceROI').hidden = !s.reference;
+  $('patchTools').hidden = $('tumor').hidden = !!s.reference;
   $('legend').hidden = $('reportLink').hidden = true;
   $('togglePatches').disabled = true;
   $('togglePatches').checked = false;
@@ -91,7 +106,9 @@ async function selectSlide(s) {
   try {
     const info = await api('/api/slide/'+s.id);
     if (version !== selectionVersion) return;
+    info.reference = !!s.reference;
     current = info;
+    window.titanLog?.('slide',{slide:s.id,mode:s.reference?'reference':s.label==='DEMO'?'demo':undefined});
     placeholder.hidden = info.has_image;
     placeholder.textContent = '画像がありません。解析結果とチャットを利用できます。';
     $('reportLink').hidden = !info.has_report;
@@ -100,6 +117,23 @@ async function selectSlide(s) {
     openSlide(info);
     clearChat();
     if (!info.has_image) $('notice').textContent = '画像がないため候補探索は利用できません。';
+    if (info.reference) {
+      try {
+        const data = await api('/api/slide/'+s.id+'/reference');
+        if (current !== info) return;
+        reference = data;
+        window.titanLog?.('reference',{slide:s.id,reference:data.nuclei.length,
+          inflammatory:data.nuclei.filter(n => n.type==='inflammatory').length});
+        $('showReference').checked = true;
+        $('showReference').disabled = false;
+        showReferenceSource(data);
+        controls();
+        paint();
+      } catch (error) {
+        if (current === info) $('referenceCounts').textContent = '参照情報を取得できません。'+error.message;
+      }
+      return;
+    }
     if (info.has_h5 && info.has_image) {
       const patches = await api('/api/slide/'+s.id+'/patches');
       if (current !== info) return;
@@ -219,19 +253,23 @@ function renderInfo(info) {
   if (info.webui_model) rows.push(['Open WebUI', info.webui_model]);
   rows.push(['コホート', info.cohort]);
   if (info.label) rows.push(['label', info.label]);
-  rows.push(['解析 status', info.status || '(なし)']);
-  rows.push(['patch 数', info.n_patches || (patchData ? patchData.coords.length : '-')]);
+  if (info.reference) {
+    rows.push(['参照データ','PanNuke 公開実画像'],['TITAN / CONCH','解析記録なし']);
+  } else {
+    rows.push(['解析 status', info.status || '(なし)']);
+    rows.push(['patch 数', info.n_patches || (patchData ? patchData.coords.length : '-')]);
+  }
   if (info.size_mb) rows.push(['ファイルサイズ', info.size_mb + ' MB']);
   if (info.seconds) rows.push(['解析時間', info.seconds + ' s']);
   if (info.mpp) rows.push(['MPP', info.mpp.toFixed(4) + ' µm/px']);
   if (info.levels) rows.push(['サイズ(L0)', `${info.levels[0].width} × ${info.levels[0].height}`]);
   if (info.has_pt) rows.push(['埋め込み (.pt)', 'あり']);
   if (info.has_h5) rows.push(['特徴量 (.h5)', 'あり']);
-  rows.push(['ファイル', info.path]);
+  if (info.path) rows.push(['ファイル', info.path]);
   if (info.error) rows.push(['error', info.error]);
 
   let predHtml = '';
-  if (info.pred_scores) {
+  if (!info.reference && info.pred_scores) {
     predHtml = '<h3>zeroshot 予測</h3><div class="pred">';
     for (const part of info.pred_scores.split('|')) {
       const [k, v] = part.split(':');
@@ -244,7 +282,7 @@ function renderInfo(info) {
   }
 
   let tissueHtml = '';
-  if (info.tissue) {
+  if (!info.reference && info.tissue) {
     const t = info.tissue;
     const pc = v => v == null || v === '' ? '-' : (parseFloat(v) * 100).toFixed(1) + ' %';
     tissueHtml = '<h3>組織構成・免疫浸潤 <span class="muted">(暫定判定)</span></h3><table>';
@@ -259,7 +297,7 @@ function renderInfo(info) {
   }
 
   let conchHtml = '';
-  if (info.conch) {
+  if (!info.reference && info.conch) {
     const t = info.conch;
     const pc = v => v == null || v === '' ? '-' : (parseFloat(v) * 100).toFixed(1) + ' %';
     conchHtml = '<h3>CONCH zero-shot <span class="muted">(テキスト照合)</span></h3><table>';
@@ -368,10 +406,38 @@ function paint() {
     }
     ctx.globalAlpha = 1;
   }
+  if (reference && $('showReference').checked) {
+    ctx.save();
+    ctx.lineJoin = 'round';
+    for (const nucleus of reference.nuclei) {
+      const type = referenceTypes[nucleus.type];
+      if (!type) continue;
+      ctx.beginPath();
+      for (const contour of nucleus.contours) {
+        contour.forEach(([x,y],i) => {
+          const px = x*scale+base.x, py = y*scale+base.y;
+          if (i === 0) ctx.moveTo(px,py);
+          else ctx.lineTo(px,py);
+        });
+        ctx.closePath();
+      }
+      ctx.fillStyle = type[1]+'12';
+      ctx.fill('evenodd');
+      ctx.strokeStyle = '#ffffffad';
+      ctx.lineWidth = 2.5;
+      ctx.stroke();
+      ctx.strokeStyle = type[1];
+      ctx.lineWidth = 1.5;
+      ctx.stroke();
+    }
+    ctx.restore();
+    ctx.setLineDash([6,3]);
+  }
   ctx.strokeStyle = '#006e68';
   ctx.lineWidth = 2;
   if (roi) box(roi);
   else analysis?.regions?.forEach(r => box(r));
+  ctx.setLineDash([]);
   ctx.fillStyle = '#ffde4b';
   ctx.strokeStyle = '#4b2e10';
   ctx.lineWidth = 1;
@@ -406,7 +472,54 @@ function renderMarkers() {
     list.append(button);
   }
 }
+function showReferenceSource({source,row}) {
+  const el = $('referenceSource');
+  el.textContent = '炎症性核の多い肺画像から選んだ例です。参照 ROI は炎症性核の重心が最多の 128 × 128 px の矩形です。腫瘍域や免疫細胞種は確定できません。';
+  const credits = document.createElement('div');
+  function credit(label,url) {
+    const a = document.createElement('a');
+    a.textContent = label+' ↗';
+    if (/^https:\/\//.test(url)) a.href = url;
+    a.target = '_blank';
+    a.rel = 'noopener noreferrer';
+    return a;
+  }
+  credits.append('出典 ',credit(source.name,source.url),' · '+source.split+' 行 '+row+'（0始まり） · ',
+    credit(source.attribution,source.paper_url),' · ',credit(source.license,source.license_url));
+  el.append(credits);
+}
+function renderReferenceCounts() {
+  if (!reference) return;
+  const counts = {};
+  for (const {x,y,type} of reference.nuclei) {
+    if (roi && (x < roi[0] || y < roi[1] || x >= roi[0]+roi[2] || y >= roi[1]+roi[3])) continue;
+    counts[type] = (counts[type] || 0) + 1;
+  }
+  const list = $('referenceCounts');
+  list.textContent = roi ? '矩形内の参照核（重心で集計）' : '画像全体の参照核';
+  for (const [type,[name,color]] of Object.entries(referenceTypes)) {
+    const item = document.createElement('span');
+    const dot = document.createElement('i');
+    dot.style.borderColor = color;
+    const n = analysis?.reference_counts?.[type] ?? counts[type] ?? 0;
+    item.append(dot, name+' '+n+' 個');
+    list.append(item);
+  }
+}
+$('sampleDownload').onclick = () => window.titanLog?.('export',{slide:current?.id,format:'zip'});
+$('referenceROI').onclick = () => {
+  resetAnalysis();
+  roi = reference.roi.slice();
+  window.titanLog?.('roi',{slide:current.id,mode:'reference',roi});
+  viewer.viewport.goHome();
+  $('notice').textContent = '参照 ROI を選択しました。「選択範囲を解析」で矩形内の小型濃染核を探索します。';
+  controls();
+  paint();
+};
+$('showReference').onchange = paint;
 function controls() {
+  $('referenceROI').disabled = !ready || !reference || busy || drawing;
+  renderReferenceCounts();
   research.setSlide(current?.id, analysis?.analysis_id);
   renderMarkers();
   $('openKnowledge').hidden = !analysis;
@@ -430,7 +543,7 @@ function resetAnalysis() {
   if (analysis || roi) historyLog = [];
   drawing = false;
   analysis = roi = start = null;
-  $('notice').textContent = idle;
+  $('notice').textContent = selected?.reference ? referenceHint : idle;
   controls();
   paint();
 }
@@ -438,7 +551,7 @@ $('draw').onclick = () => {
   const enable = !drawing;
   resetAnalysis();
   drawing = enable;
-  if (enable) $('notice').textContent = '画像上をドラッグして腫瘍の範囲を囲んでください。';
+  if (enable) $('notice').textContent = '画像上をドラッグして解析範囲を囲んでください。';
   controls();
 };
 function point(event) {
@@ -458,6 +571,7 @@ overlay.onpointermove = e => {
   if (!start || !e.isPrimary) return;
   const [x,y] = point(e), [a,b] = start;
   roi = [Math.min(a,x),Math.min(b,y),Math.abs(x-a),Math.abs(y-b)];
+  renderReferenceCounts();
   paint();
 };
 overlay.onpointerup = e => {
@@ -471,6 +585,7 @@ overlay.onpointerup = e => {
     roi = null;
     $('notice').textContent += '　拡大して再指定してください（最大 4096 px / 辺、合計 4194304 px）。';
   }
+  if (roi) window.titanLog?.('roi',{slide:current.id,mode:'roi',roi});
   controls();
   paint();
 };
@@ -490,8 +605,11 @@ async function analyze(tumor) {
     if (current !== slide) return;
     historyLog = [];
     analysis = data;
+    window.titanLog?.('analyze',{slide:slide.id,mode:data.mode,roi:tumor?undefined:data.regions[0],
+      candidates:data.count,reference:data.reference_counts?Object.values(data.reference_counts).reduce((a,b)=>a+b,0):undefined,
+      inflammatory:data.reference_counts?.inflammatory});
     message('候補探索',data.summary);
-    $('notice').textContent = '黄色の点が候補です。'+data.summary;
+    $('notice').textContent = (reference ? '黄点は矩形内の候補です。参照核との一致数ではありません。' : '黄色の点が候補です。')+data.summary;
     $('togglePatches').checked = false;
     applyOverlay();
   } catch (err) {
@@ -522,7 +640,9 @@ function clearChat() {
   historyLog = [];
   $('messages').replaceChildren();
   $('question').value = '';
-  message('TITAN',current ? '選択中のスライドの解析結果について質問できます。候補探索を実行すると、その集計も参照します。' : 'スライドを選ぶと、解析結果について質問できます。');
+  if (current?.reference) {
+    message('PanNuke','公開実画像です。参照核の輪郭と、矩形内で探索した小型濃染核の候補を比較できます。TITAN・CONCH の解析記録はありません。');
+  } else message('TITAN',current ? '選択中のスライドの解析結果について質問できます。候補探索を実行すると、その集計も参照します。' : 'スライドを選ぶと、解析結果について質問できます。');
   controls();
 }
 $('clear').onclick = clearChat;
@@ -549,6 +669,7 @@ $('compose').onsubmit = async event => {
     });
     if (slide !== current) return;
     pending.remove();
+    window.titanLog?.('chat',{slide:slide.id,engine:publicModel && data.engine==='local'?'strata':data.engine});
     const localLabel = publicModel ? 'Strata · ' + publicModel : 'ローカル LLM';
     message(data.engine === 'local' ? localLabel : 'オフライン（定型）',data.answer);
     if (data.warning) message('お知らせ',data.warning);
@@ -597,6 +718,7 @@ $('lookup').onsubmit = async event => {
   list.replaceChildren();
   try {
     const result = await api('/api/knowledge',{cell,query});
+    window.titanLog?.('knowledge',{slide:current?.id,count:result.total});
     status.textContent = cell+' 細胞 '+query+' ・ '+result.total+' 件中 '+result.items.length+' 件を表示';
     for (const item of result.items) {
       const row = document.createElement('article');
@@ -637,6 +759,7 @@ async function saveSummary(format,open_in) {
       method:'POST', headers:{'Content-Type':'application/json'},
       body:JSON.stringify({analysis_id:analysis?.analysis_id,caption:$('caption').checked,open_in})
     });
+    if (response.ok) window.titanLog?.('export',{slide:slide.id,format});
     if (response.ok && open_in) {
       const result = await response.json();
       if (slide === current) status.textContent = '保存しました　Downloads/TITAN/'+result.saved;

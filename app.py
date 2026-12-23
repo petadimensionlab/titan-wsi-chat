@@ -35,7 +35,9 @@ import rna
 import exports
 import graphical
 import knowledge
+import feedback
 import webui
+import reference_samples as samples
 from access import Access
 from analysis import analyze, select_regions
 from chat_local import respond, _context
@@ -63,11 +65,16 @@ if public_model() and os.getenv("TITAN_LLM_KEY_FILE"):
 
 if access.host and not DEMO:
     raise RuntimeError("Cloudflare mode requires --demo. Refusing to discover local slides.")
+REFERENCES = {}
 if DEMO:
     from demo import generate
     _temporary = tempfile.TemporaryDirectory()
     ROOT = Path(_temporary.name)
     generate(ROOT)
+    if "--pannuke" in sys.argv:
+        REFERENCES = samples.load(ROOT)
+        if not REFERENCES:
+            raise RuntimeError("Run prepare_pannuke.py before --pannuke")
 else:
     ROOT = Path(os.environ.get("TITAN_ROOT", STATIC.parent.parent)).expanduser().resolve()
 CACHE = ROOT / ".viewer_cache"
@@ -91,6 +98,8 @@ def discover():
 
 
 COHORTS = discover()
+if REFERENCES:
+    COHORTS.append(dict(name=samples.COHORT, data_dir="pannuke", results_dir="pannuke_results"))
 app = Flask(__name__, static_folder=None)
 app.config.update(MAX_CONTENT_LENGTH=65536, TRUSTED_HOSTS=["localhost", "127.0.0.1"])
 
@@ -208,6 +217,10 @@ def _record(
         "pred_scores": (row or {}).get("pred_scores", ""),
         "error": (row or {}).get("error", ""),
     }
+    if REFERENCES and cohort["name"] == samples.COHORT:
+        tile = REFERENCES[key][0]
+        rec.update(reference=True, label="Lung", reference_row=tile["row"],
+                   reference_total=samples.counts(tile, [0, 0, tile["width"], tile["height"]]))
     return rec
 
 
@@ -323,6 +336,7 @@ def get_thumb(sid: int) -> Image.Image:
 
 # ----------------------------------------------------------------- api ---
 rna.install(app, access)
+feedback.install(app, access)
 
 
 @app.get("/simulation")
@@ -356,6 +370,7 @@ def assets(name):
 def api_slides():
     return jsonify(
         {
+            "has_reference": bool(REFERENCES),
             "public_demo": bool(access.host),
             "public_model": public_model(),
             "cohorts": [c["name"] for c in COHORTS],
@@ -364,6 +379,19 @@ def api_slides():
             "has_summary": (ROOT / "reports/conch_zeroshot_report.html").is_file(),
         }
     )
+
+
+@app.get("/api/slide/<int:sid>/reference")
+@app.get("/api/slide/<int:sid>/sample.zip")
+def sample_data(sid):
+    rec = BY_ID.get(sid)
+    if not rec or not rec.get("reference"):
+        abort(404)
+    tile, png = REFERENCES[rec["key"]]
+    if request.path.endswith(".zip"):
+        return Response(samples.archive(tile, png), mimetype="application/zip",
+                        headers={"Content-Disposition": f'attachment; filename="PanNuke-{tile["id"]}.zip"'})
+    return jsonify(tile)
 
 
 @app.get("/api/slide/<int:sid>")
@@ -503,6 +531,7 @@ def research(sid, kind=None):
     rec = BY_ID.get(sid)
     if rec is None:
         return jsonify(error="スライドが見つかりません。"), 404
+    is_synthetic = DEMO and not rec.get("reference")
     data = request.get_json(silent=True)
     if not isinstance(data, dict):
         return jsonify(error="JSON object required"), 400
@@ -523,13 +552,13 @@ def research(sid, kind=None):
                 if not result:
                     return jsonify(error="解析結果の有効期限が切れました。再解析してください。"), 409
             if kind in ("svg","zip"):
-                svg = graphical.diagram({**rec, **metrics(rec)}, result, DEMO, data.get("caption") is True)
+                svg = graphical.diagram({**rec, **metrics(rec)}, result, is_synthetic, data.get("caption") is True)
                 output = graphical.package(svg) if kind == "zip" else svg.encode()
                 return Response(output, mimetype="application/zip" if kind == "zip" else "image/svg+xml",
                                 headers={"Content-Disposition": f'attachment; filename="abstract.{kind}"'})
             if kind:
                 exporter = office_export if kind in office_export.FORMATS else exports
-                output = exporter.render(kind, {**rec, **metrics(rec)}, result, DEMO)
+                output = exporter.render(kind, {**rec, **metrics(rec)}, result, is_synthetic)
                 if data.get("open_in"):
                     return open_native(kind, output, data["open_in"])
                 return Response(output, mimetype=exporter.FORMATS[kind], headers={
@@ -563,10 +592,16 @@ def research(sid, kind=None):
             result = analyze(get_slide(sid), roi=data["roi"])
         else:
             raise ValueError("矩形か推定腫瘍パッチを選択してください。")
+        if rec.get("reference"):
+            tile = REFERENCES[rec["key"]][0]
+            result["reference_counts"] = samples.counts(tile, result["regions"][0])
+            if result["regions"][0] == tile["roi"]:
+                result["summary"] = result["summary"].replace("手動指定範囲", "参照 ROI", 1)
+            result["summary"] += " 面積と密度は 0.25 µm/px と仮定した参考値です。"
         cohort = next(c for c in COHORTS if c["name"] == rec["cohort"])
         markers = ROOT / cohort["results_dir"] / "markers" / (rec["key"] + ".csv")
         try:
-            result["markers"] = knowledge.region_markers(markers, result["regions"], DEMO)
+            result["markers"] = knowledge.region_markers(markers, result["regions"], is_synthetic)
         except ValueError as exc:
             result["marker_error"] = str(exc)
         token = secrets.token_urlsafe(24)
@@ -728,6 +763,9 @@ def tile(sid: int, level: int, x: int, y: int):
         app.logger.exception("tile error")
         abort(500)
     buf = io.BytesIO()
+    if BY_ID[sid].get("reference"):
+        img.save(buf, format="PNG")
+        return Response(buf.getvalue(), mimetype="image/png")
     img.save(buf, format="JPEG", quality=88)
     return Response(buf.getvalue(), mimetype="image/jpeg")
 

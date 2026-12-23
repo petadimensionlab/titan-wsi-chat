@@ -38,6 +38,14 @@ def rows(rec, analysis, demo):
     titan = ctx["TITAN"]
     yield "区分", "項目", "項目キー", "値", "単位"
     yield "レポート", "利用区分", "report_type", "合成デモ" if demo else "研究用", ""
+    if ref := ctx.get("reference"):
+        yield "出典", "データ", "dataset", "PanNuke fold1 Lung · Gamper et al. 2019, 2020 / RationAI · CC BY-NC-SA 4.0", ""
+        yield "出典", "行（0始まり）", "row", ref["row"], ""
+        for key, title in (("tile_counts","画像全体"), ("roi_counts","選択範囲")):
+            for name, value in ref.get(key, {}).items():
+                yield "参照核", title, key+"_"+name, value, "個"
+        for axis, value in zip("xywh", ref.get("roi_xywh", [])):
+            yield "参照核", "矩形", "roi_"+axis, value, "px"
     if "n_patches" in titan:
         yield "TITAN", "解析パッチ数", "n_patches", titan["n_patches"], "枚"
     if "pred" in titan:
@@ -52,7 +60,7 @@ def rows(rec, analysis, demo):
     if nuclei := ctx.get("nuclei"):
         group = "小型濃染核の探索"
         tumor = nuclei["mode"] == "tumor"
-        yield group, "解析範囲", "mode", "推定腫瘍パッチ" if tumor else "手動で指定した範囲", ""
+        yield group, "解析範囲", "mode", "推定腫瘍パッチ" if tumor else "指定した範囲", ""
         for key, label, unit in (
             ("regions", "解析したパッチ数" if tumor else "解析した範囲数", "枚" if tumor else "件"),
             ("total_patches", "推定腫瘍パッチ総数", "枚"),

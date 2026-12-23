@@ -1,0 +1,39 @@
+#sessionLogButton {
+  color:#00665d; background:#e8f8f4; border:1px solid #87beb6;
+  border-radius:7px; padding:6px 10px; font:600 13px/1.5 system-ui,sans-serif;
+  white-space:nowrap; cursor:pointer;
+}
+#sessionLogButton:hover { background:#c6eee6 }
+#sessionLogDialog {
+  box-sizing:border-box; width:min(1040px,96vw); max-width:96vw;
+  max-height:92dvh; padding:clamp(14px,3vw,24px); border:none; border-radius:16px;
+  background:white; color:#193548; font:14px/1.5 system-ui,sans-serif;
+  box-shadow:0 12px 48px #10293633;
+}
+#sessionLogDialog::backdrop { background:#10293688 }
+#sessionLogDialog .log-title, #sessionLogDialog .log-actions {
+  display:flex; align-items:center; gap:8px; flex-wrap:wrap;
+}
+#sessionLogDialog .log-title { justify-content:space-between }
+#sessionLogDialog h2 { margin:0; font-size:20px; color:#193548 }
+#sessionLogDialog p { margin:6px 0; color:#4e6271; font-size:13px }
+#sessionLogDialog .log-scroll {
+  max-height:50dvh; overflow:auto; margin:16px 0; border:1px solid #d9e4e8; border-radius:8px;
+}
+#sessionLogDialog .log-empty { padding:20px; text-align:center }
+#sessionLogDialog table {
+  width:100%; border-spacing:0; text-align:left; white-space:nowrap;
+  font-size:13px; font-variant-numeric:tabular-nums;
+}
+#sessionLogDialog th, #sessionLogDialog td {
+  padding:9px 12px; text-align:left; border-bottom:1px solid #e4ecef;
+}
+#sessionLogDialog th { position:sticky; top:0; background:#edf4f6; color:#304f5d }
+#sessionLogDialog button {
+  font:600 13px/1.5 system-ui,sans-serif; padding:7px 12px;
+  color:#00665d; background:white; border:1px solid #abc7c6; border-radius:7px; cursor:pointer;
+}
+#sessionLogDialog button:enabled:hover { background:#e4f5f1 }
+#sessionLogDialog button:disabled { cursor:default; opacity:.5 }
+#sessionLogDialog .log-clear { color:#a4311c; border-color:#e3bbb3; margin-left:auto }
+#sessionLogDialog .log-clear:enabled:hover { background:#fff2ee }

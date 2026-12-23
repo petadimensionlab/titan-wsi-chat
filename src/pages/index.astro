@@ -1,4 +1,5 @@
 ---
+import SessionTools from '../SessionTools.astro';
 import Research from '../Research.astro';
 import Models from '../Models.astro';
 import '../style.css';
@@ -20,6 +21,7 @@ import '../style.css';
   <a href="/rna">RNA 解析</a>
   <a style="margin-left:0" href="/simulation/">浸潤モデル</a>
   <a style="margin-left:0" href="/static/guide.html" target="_blank" rel="noopener">使い方 ↗</a>
+  <SessionTools />
 </header>
 <main>
   <aside class="flex min-h-0 min-w-0 flex-col gap-3 p-4" id="sidebar">
@@ -30,6 +32,7 @@ import '../style.css';
   </aside>
   <section id="viewerWrap">
     <div id="toolbar">
+      <div id="patchTools">
       <label><input type="checkbox" id="togglePatches" disabled> パッチ</label>
       <select id="patchMode" aria-label="パッチの色分け">
         <option value="pca">PCA色分け</option>
@@ -39,7 +42,17 @@ import '../style.css';
         <option value="outline">輪郭のみ</option>
       </select>
       <label>濃度 <input type="range" id="opacity" min="0" max="100" value="55"></label>
+      </div>
+      <div id="referenceTools" hidden>
+        <strong>PanNuke 実画像</strong>
+        <a id="sampleDownload" title="画像 PNG、注釈 JSON、ROI・核 CSV、ライセンス" download>参照データ一式（ZIP）↓</a>
+        <label><input type="checkbox" id="showReference" disabled> 参照核の輪郭</label>
+      </div>
       <button id="fit">全体表示</button>
+    </div>
+    <div id="referenceLegend" hidden>
+      <div id="referenceCounts" role="status"></div>
+      <small id="referenceSource"></small>
     </div>
     <div id="legend" hidden></div>
     <div id="stage">
@@ -50,6 +63,7 @@ import '../style.css';
     <section id="tools">
       <h2>免疫細胞候補の探索 <small>H&amp;E</small></h2>
       <div class="flex flex-wrap items-center gap-2 row">
+        <button id="referenceROI" hidden disabled>参照 ROI を選択</button>
         <button id="draw" disabled aria-pressed="false">範囲を指定</button>
         <button id="run" class="primary" disabled>選択範囲を解析</button>
         <button id="tumor" disabled>CONCH 腫瘍を解析</button>

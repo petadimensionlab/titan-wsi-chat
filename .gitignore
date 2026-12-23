@@ -72,3 +72,12 @@
 !/validate_gigatime.py
 !/VALIDATION.md
 !/mac_cloudflare.py
+!/prepare_pannuke.py
+!/reference_samples.py
+!/test_samples.py
+!/feedback.py
+!/test_feedback.py
+!/src/SessionTools.astro
+!/public/static/session-log.js
+!/public/static/session-log.css
+!/public/static/feedback.js
