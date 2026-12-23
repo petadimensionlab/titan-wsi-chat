@@ -15,10 +15,10 @@ _MARKER = "TITAN_CELLGEMMA_RESULT="
 _INTRO = """# CellGemma · GPU
 このファイルには発現プロファイルが含まれます。Base64 は暗号化ではありません。共有しないでください。
 実行時に GPU 環境にデータが渡ります。使用許可と利用料金を確認してください。
-Colab で GPU（L4 または A100）を選択し、上から順に実行してください。終了後はランタイムを削除してください。
+Colab で GPU（L4、A100 または実験用 T4・4ビット）を選択し、上から順に実行してください。終了後はランタイムを削除してください。
 
 Private research input is embedded in this notebook. Do not share it.
-Run all cells in a fresh L4 or A100 GPU runtime only with permission to process this data.
+Run all cells in a fresh L4, A100 or experimental T4 (4-bit) GPU runtime only with permission to process this data.
 Packages and model weights download from the internet. GPU charges may apply.
 Disconnect and delete the runtime when finished. Research only. No diagnosis.
 """
@@ -29,10 +29,18 @@ subprocess.run([sys.executable, "-m", "pip", "install", "-q", "numpy",
                 "transformers>=5.5,<6", "torch>=2.6", "accelerate>=1.1",
                 "safetensors>=0.5", "huggingface_hub"], check=True)
 import torch
-if not torch.cuda.is_available() or not torch.cuda.is_bf16_supported():
-    raise RuntimeError("Select a BF16 GPU runtime (L4 or A100).")
-if torch.cuda.get_device_properties(0).total_memory < 21 * 1024**3:
-    raise RuntimeError("Insufficient GPU memory. Select L4 or A100.")
+if not torch.cuda.is_available():
+    raise RuntimeError("Select a GPU runtime.")
+gpu_name = torch.cuda.get_device_name(0)
+t4 = "T4" in gpu_name.split()
+os.environ["TITAN_CELLGEMMA_T4"] = "1" if t4 else "0"
+if t4:
+    subprocess.run([sys.executable, "-m", "pip", "install", "-q", "bitsandbytes>=0.48"], check=True)
+elif not torch.cuda.is_bf16_supported():
+    raise RuntimeError("Select L4, A100 or T4.")
+if torch.cuda.get_device_properties(0).total_memory < (13 if t4 else 21) * 1024**3:
+    raise RuntimeError("Insufficient GPU memory.")
+print("GPU", gpu_name, "4-bit" if t4 else "BF16", flush=True)
 """
 _INPUT = 'job_data = "'
 _RUN = '''import base64
@@ -46,6 +54,8 @@ os.environ["TITAN_CELLGEMMA_DIR"] = snapshot_download(
                     "decoders/" + request_data["dataset"] + "/*"],
 )
 result = predict(**request_data)
+if t4:
+    result["warning"] += " T4 の4ビット量子化を使用しました。BF16 との予測の一致は未検証です。"
 encoded = json.dumps(result, ensure_ascii=False, allow_nan=False, separators=(",", ":"))
 if len(encoded.encode()) > 65536:
     raise RuntimeError("Result exceeds output limit.")
@@ -105,8 +115,8 @@ def _parse(stdout):
 
 def run_notebook(notebook, gpu):
     """Called only after explicit approval to transmit the profile and use GPU time."""
-    if gpu not in ("L4", "A100"):
-        raise ValueError("GPU は L4 または A100 を選択してください。")
+    if gpu not in ("L4", "A100", "T4"):
+        raise ValueError("GPU は L4、A100 または T4 を選択してください。")
     script = _script(notebook)
     cli = shutil.which("colab")
     if not cli:

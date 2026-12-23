@@ -33,6 +33,14 @@ class ColabTests(unittest.TestCase):
         self.assertIn(job._MARKER, script)
         self.cli.assert_not_called()
 
+    def test_t4_explicit(self):
+        output = job._MARKER + json.dumps({"changes": []})
+        self.cli.return_value = subprocess.CompletedProcess([], 0, output)
+        job.run_notebook(self.book, "T4")
+        self.assertEqual(self.cli.call_args.args[0][2:4], ["--gpu", "T4"])
+        self.assertIn("load_in_4bit=True", job._script(self.book))
+        self.assertIn('if t4:', job._script(self.book))
+
     def test_only_trusted_code(self):
         with self.assertRaises(ValueError):
             job.make_notebook(self.expr, 'x";pass', "activation", "norman")

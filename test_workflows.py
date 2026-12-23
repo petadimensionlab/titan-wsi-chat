@@ -86,7 +86,7 @@ class WorkflowTests(unittest.TestCase):
             ({"Origin": self.origin}, {"gpu": "L4"}),
             ({"Origin": self.origin}, {"confirm": False, "gpu": "L4"}),
             ({"Origin": self.origin}, {"confirm": 1, "gpu": "L4"}),
-            ({"Origin": self.origin}, {"confirm": True, "gpu": "T4"}),
+            ({"Origin": self.origin}, {"confirm": True, "gpu": "unsupported"}),
         ]
         for headers, payload in cases:
             with self.subTest(headers=headers, payload=payload):
@@ -94,6 +94,17 @@ class WorkflowTests(unittest.TestCase):
                                  403)
         self.assertEqual(self.client.get(download_url).status_code, 200)
         self.run_notebook.assert_not_called()
+
+    def test_t4_needs_its_own_confirmation(self):
+        _, url = self.prepared_urls()
+        headers = {"Origin": self.origin}
+        body = {"gpu": "T4", "confirm": False}
+        self.assertEqual(self.client.post(url, headers=headers, json=body).status_code, 403)
+        self.run_notebook.assert_not_called()
+        body["confirm"] = True
+        self.assertEqual(self.client.post(url, headers=headers, json=body).status_code, 200)
+        self.assertEqual(self.run_notebook.call_args.args[1], "T4")
+        self.assertEqual(self.client.post(url, headers=headers, json=body).status_code, 410)
 
     def test_colab_run_returns_result_and_consumes_token(self):
         download_url, run_url = self.prepared_urls()

@@ -85,7 +85,7 @@ import '../rna.css';
             <p id="colabSummary"></p>
             <a id="notebook" download>ノートブックを保存（.ipynb）</a>
             <label>GPU
-              <select id="gpu"><option value="L4">L4</option><option value="A100">A100</option></select>
+              <select id="gpu"><option value="L4">L4</option><option value="A100">A100</option><option value="T4">T4（実験用・4ビット）</option></select>
             </label>
             <p class="rounded-md bg-amber-50 p-2 text-sm text-amber-950" id="colabWarning">Colab で実行すると、ソースコード、正規化した発現量、選択した遺伝子と設定が Google に送信され、CLI のログにも残る可能性があります。GPU の利用料が発生する場合があります。</p>
             <label class="flex items-start gap-2"><input id="colabConsent" type="checkbox" autocomplete="off">このデータを Google に送信する権限があり、送信と費用に同意します。</label>

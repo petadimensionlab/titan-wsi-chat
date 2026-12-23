@@ -64,8 +64,13 @@ def _model(root):
     import torch
 
     tokenizer = AutoTokenizer.from_pretrained(root, local_files_only=True, trust_remote_code=False)
+    options = {"dtype": torch.bfloat16}
+    if os.getenv("TITAN_CELLGEMMA_T4") == "1":
+        from transformers import BitsAndBytesConfig
+        options = {"dtype": torch.bfloat16, "quantization_config": BitsAndBytesConfig(
+            load_in_4bit=True, bnb_4bit_compute_dtype=torch.float32)}
     model = AutoModelForCausalLM.from_pretrained(
-        root, device_map="auto", dtype=torch.bfloat16, use_safetensors=True,
+        root, device_map="auto", **options, use_safetensors=True,
         local_files_only=True, trust_remote_code=False,
     ).eval()
     return tokenizer, model

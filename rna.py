@@ -149,7 +149,7 @@ def install(app, access):
         if execute:
             payload = request.get_json(silent=True)
             if (not isinstance(payload,dict) or payload.get("confirm") is not True or
-                    payload.get("gpu") not in ("L4","A100") or request.origin != request.host_url.rstrip("/")):
+                    payload.get("gpu") not in ("L4","A100","T4") or request.origin != request.host_url.rstrip("/")):
                 return jsonify(error="送信先と GPU を再確認してください。"),403
         with prepared_lock:
             entry = prepared.pop(token,None) if execute else prepared.get(token)
