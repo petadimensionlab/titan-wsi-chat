@@ -67,7 +67,7 @@ class ChatTests(unittest.TestCase):
         http = conn.return_value
         response = http.getresponse.return_value
         response.status = 200
-        response.read.return_value = b'{"choices":[{"message":{"content":"<think>draft</think>view"}}]}'
+        response.read.return_value = b'{"message":{"content":"view"},"done":true,"done_reason":"stop"}'
         image = "data:image/jpeg;base64,/9j/2Q=="
         payload = {"message": "describe"}
         for model in ("gemma4:e4b", "qwen3-vl:8b"):
@@ -78,8 +78,10 @@ class ChatTests(unittest.TestCase):
             body = json.loads(http.request.call_args.args[2])
             self.assertEqual(body["model"], model)
             content = body["messages"][-1]["content"]
-            self.assertIn("describe", content[0]["text"])
-            self.assertEqual(content[1], {"type": "image_url", "image_url": {"url": image}})
+            self.assertIn("describe", content)
+            self.assertEqual(body["messages"][-1]["images"], ["/9j/2Q=="])
+            self.assertFalse(body["think"])
+            self.assertEqual(http.request.call_args.args[1], "/api/chat")
             self.assertIn("H&E", body["messages"][0]["content"])
         response.status = 400
         failed = respond(SLIDE, payload, image_url=image)
@@ -90,6 +92,20 @@ class ChatTests(unittest.TestCase):
         with self.assertRaises(ValueError):
             respond(SLIDE, dict(payload, engine="offline"), image_url=image)
         self.assertEqual(http.request.call_count, 3)
+
+    @patch("chat_local.http.client.HTTPConnection")
+    def test_container_allows_only_ollama_service(self, conn):
+        with patch.dict("os.environ", TITAN_LLM_URL="http://ollama:11434/v1", TITAN_CONTAINER="0"):
+            self.assertEqual(respond({}, {"message": "summary"})["engine"], "offline")
+        with patch.dict("os.environ", TITAN_LLM_URL="http://other:11434/v1", TITAN_CONTAINER="1"):
+            self.assertEqual(respond({}, {"message": "summary"})["engine"], "offline")
+        conn.assert_not_called()
+        response = conn.return_value.getresponse.return_value
+        response.status = 200
+        response.read.return_value = b'{"message":{"content":"test"},"done":true,"done_reason":"stop"}'
+        with patch.dict("os.environ", TITAN_LLM_URL="http://ollama:11434/v1", TITAN_CONTAINER="1"):
+            self.assertEqual(respond({}, {"message": "summary"})["engine"], "local")
+        conn.assert_called_once_with("ollama", 11434, timeout=60)
 
     def test_validation(self):
         for payload in (None, {}, {"message": " "}, {"message": "a" * 2001},

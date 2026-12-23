@@ -101,7 +101,9 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("action", choices=["lock", "connect", "stop", "serve-strata"])
     parser.add_argument("--host")
-    parser.add_argument("--strata", metavar="MODEL")
+    engine = parser.add_mutually_exclusive_group()
+    engine.add_argument("--strata", metavar="MODEL")
+    engine.add_argument("--ollama", metavar="MODEL")
     parser.add_argument("--pannuke", action="store_true", help="Include verified public lung tiles")
     parser.add_argument("--team")
     parser.add_argument("--aud")
@@ -130,7 +132,7 @@ def main():
             if not reference_samples.load(Path(tmp)):
                 parser.error("Run prepare_pannuke.py first")
         command.append("--pannuke")
-    for key in ("TITAN_FEEDBACK_TO", "TITAN_SMTP_HOST", "TITAN_SMTP_FROM", "TITAN_SMTP_PORT",
+    for key in ("TITAN_ACCESS_EMAILS_FILE", "TITAN_FEEDBACK_TO", "TITAN_SMTP_HOST", "TITAN_SMTP_FROM", "TITAN_SMTP_PORT",
                 "TITAN_SMTP_USER", "TITAN_SMTP_PASSWORD_FILE"):
         if os.getenv(key):
             env[key] = os.environ[key]
@@ -159,10 +161,17 @@ def main():
         env.update(TITAN_PUBLIC_CHAT="strata", TITAN_LLM_MODEL=args.strata,
                    TITAN_LLM_URL=f"http://127.0.0.1:{STRATA_PORT}/v1",
                    TITAN_LLM_KEY_FILE=str(STRATA_KEY))
+    if args.ollama and args.action == "connect":
+        ollama = shutil.which("ollama")
+        if not ollama or "cloud" in args.ollama.lower():
+            parser.error("Provide an installed local Ollama model")
+        subprocess.run([ollama, "show", args.ollama], check=True, stdout=subprocess.DEVNULL)
+        env.update(TITAN_PUBLIC_CHAT="ollama", TITAN_LLM_MODEL=args.ollama,
+                   TITAN_LLM_URL="http://127.0.0.1:11434/v1")
     stop("tunnel")
     stop("origin")
     stop("strata")
-    if "TITAN_PUBLIC_CHAT" in env:
+    if env.get("TITAN_PUBLIC_CHAT") == "strata":
         start_strata(args.strata)
     start("origin", command, env)
     verify_origin()

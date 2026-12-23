@@ -26,6 +26,21 @@ import '../style.css';
 <main>
   <aside class="flex min-h-0 min-w-0 flex-col gap-3 p-4" id="sidebar">
     <h2>スライド <small id="counts"></small></h2>
+    <details id="uploadPanel" hidden>
+      <summary>解析する画像をアップロード</summary>
+      <p class="my-2 text-xs">サーバーでは画像を保存しない設定です。解析したい画像はその都度アップロードしてください</p>
+      <label class="block text-xs">画像ファイル
+        <input type="file" id="uploadFile" class="w-full" accept=".svs,.ndpi,.tif,.tiff,.png,.jpg,.jpeg">
+      </label>
+      <label class="my-2 block text-xs">画素サイズ µm/px（通常画像で既知の場合）
+        <input type="number" id="uploadMPP" class="w-full" min="0.1" max="1" step="any">
+      </label>
+      <div class="flex flex-wrap gap-1">
+        <button type="button" id="uploadSend">一時アップロード</button>
+        <button type="button" id="uploadRemove" hidden>一時画像を削除</button>
+      </div>
+      <p id="uploadStatus" class="my-2 text-xs" role="status"></p>
+    </details>
     <input id="search" type="search" placeholder="名前・ラベルを検索" aria-label="スライドを検索">
     <select id="cohortFilter" aria-label="コホート"></select>
     <div id="slideList"></div>

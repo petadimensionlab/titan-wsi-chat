@@ -83,3 +83,13 @@
 !/public/static/feedback.js
 
 !/test_video_export.py
+
+!/Dockerfile
+!/.dockerignore
+!/compose.yaml
+!/compose.gpu.yaml
+!/compare_ollama.py
+!/compose.tts.yaml
+!/compose.data.yaml
+!/LINUX.md
+!/uploads.py

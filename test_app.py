@@ -88,17 +88,76 @@ class ViewerTests(unittest.TestCase):
             r = self.client.post(url, json={"message": "summary"}, headers=headers)
             self.assertEqual(r.json["engine"], "offline")
 
-    def test_public_strata_text_only(self):
+    def test_temporary_upload_is_private_and_can_be_removed(self):
+        from PIL import Image
+        import io
+        image = io.BytesIO()
+        Image.new("RGB", (128, 128), "pink").save(image, "PNG")
+        owner = self.viewer.app.test_client()
+        visitor = self.viewer.app.test_client()
+        headers = {"Origin": "http://localhost", "X-Titan-MPP": "0.25"}
+        with tempfile.TemporaryDirectory() as folder, patch.object(
+            self.viewer.temporary_images, "enabled", True
+        ), patch.object(self.viewer.temporary_images, "dir", Path(folder)), patch.dict(
+            self.viewer.app.config, SECRET_KEY="temporary-test-only"
+        ):
+            uri = "/api/uploads"
+            args = dict(data=image.getvalue(), content_type="application/octet-stream")
+            self.assertEqual(owner.post(uri, **args).status_code, 403)
+            response = owner.post(uri, headers=headers, **args)
+            self.assertEqual(response.status_code, 201, response.json)
+            sid = response.json["id"]
+            try:
+                self.assertFalse(list(Path(folder).iterdir()))
+                self.assertIn(sid, [s["id"] for s in owner.get("/api/slides").json["slides"]])
+                self.assertNotIn(sid, [s["id"] for s in visitor.get("/api/slides").json["slides"]])
+                api = f"/api/slide/{sid}"
+                tile = f"/slide/{sid}/tiles/0/0_0.png"
+                self.assertEqual(visitor.get(api).status_code, 404)
+                self.assertEqual(visitor.get(tile).status_code, 404)
+                self.assertEqual(owner.get(tile).status_code, 200)
+                self.assertEqual(owner.get(api).json["mpp"], 0.25)
+                analysis = owner.post(api + "/analyze", json={"roi": [0,0,128,128]}, headers=headers)
+                self.assertEqual(analysis.status_code, 200, analysis.json)
+                self.assertEqual(visitor.post(f"{uri}/{sid}/remove", headers=headers).status_code, 404)
+                self.assertEqual(owner.post(f"{uri}/{sid}/remove", headers=headers).status_code, 200)
+                self.assertEqual(owner.get(tile).status_code, 404)
+            finally:
+                with owner:
+                    owner.get("/api/slides")
+                    self.viewer.temporary_images.remove(sid)
+
+    def test_access_email_allowlist(self):
+        from access import Access
+        with tempfile.TemporaryDirectory() as folder:
+            allowlist = Path(folder) / "allowed.txt"
+            allowlist.write_text("# accounts\nAdmin@example.org\nreader@example.net\n")
+            with patch.dict(os.environ, TITAN_PUBLIC_HOST="viewer.example.org",
+                            TITAN_ACCESS_TEAM="example", TITAN_ACCESS_AUD="aud",
+                            TITAN_ACCESS_EMAILS_FILE=str(allowlist)), patch("access.jwt.PyJWKClient"):
+                access = Access()
+            with patch("access.jwt.decode", return_value={"email": "READER@example.net"}):
+                self.assertTrue(access.accepts("signed-token"))
+                allowlist.write_text("Admin@example.org\n")
+                self.assertFalse(access.accepts("signed-token"))
+                allowlist.unlink()
+                self.assertFalse(access.accepts("signed-token"))
+            with patch("access.jwt.decode", return_value={}):
+                self.assertFalse(access.accepts("signed-token"))
+
+    def test_public_ollama_text_only(self):
         public = "viewer.example.org"
         headers = {"Origin": "https://" + public, "Cf-Access-Jwt-Assertion": "mock-token"}
         url = "/api/slide/0/chat"
-        with patch.dict(os.environ, TITAN_PUBLIC_CHAT="strata",
-                        TITAN_LLM_URL="http://127.0.0.1:18970/v1", TITAN_LLM_MODEL="demo-model"), \
+        with patch.dict(os.environ, TITAN_PUBLIC_CHAT="ollama",
+                        TITAN_LLM_URL="http://127.0.0.1:11434/v1", TITAN_LLM_MODEL="demo-model"), \
+                patch.object(self.viewer, "PUBLIC_ENGINE", "ollama"), \
                 patch.object(self.viewer.access, "host", public), \
                 patch.object(self.viewer.access, "accepts", return_value=True), \
                 patch("chat_local._local", return_value="text response") as local:
             slides = self.client.get("/api/slides", headers=headers)
             self.assertEqual(slides.json["public_model"], "demo-model")
+            self.assertEqual(slides.json["public_engine"], "ollama")
             with self.viewer._public_generation:
                 busy = self.client.post(url, json={"message":"summary"}, headers=headers)
                 self.assertEqual(busy.status_code, 429)

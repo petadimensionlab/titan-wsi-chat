@@ -103,7 +103,8 @@ def run(*args):
 
 
 def speak(text, path):
-    conn = http.client.HTTPConnection("127.0.0.1", 8088, timeout=90)
+    host = "irodori" if os.getenv("TITAN_CONTAINER") == "1" else "127.0.0.1"
+    conn = http.client.HTTPConnection(host, 8088, timeout=90)
     try:
         body = json.dumps(dict(model="irodori-tts", input=text, voice="none", response_format="wav",
                                irodori={"caption":"穏やかで明瞭な日本語で読み上げる。"}))
@@ -119,7 +120,7 @@ def speak(text, path):
     except TimeoutError as exc:
         raise ValueError("Irodori TTS の応答がタイムアウトしました。初回はモデルの取得と読み込みを待って再試行してください。") from exc
     except (OSError, http.client.HTTPException) as exc:
-        raise ValueError("Irodori TTS を 127.0.0.1:8088 で起動してください。") from exc
+        raise ValueError("Irodori TTS の起動状態を確認してください。") from exc
     finally:
         conn.close()
 

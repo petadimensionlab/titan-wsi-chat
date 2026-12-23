@@ -1,0 +1,5 @@
+services:
+  viewer:
+    command: []
+    volumes:
+      - "${TITAN_DATA_DIR:-./data.local}:/data:ro"

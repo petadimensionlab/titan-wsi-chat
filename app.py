@@ -24,7 +24,7 @@ from pathlib import Path
 import h5py
 import numpy as np
 import openslide
-from flask import Flask, Response, abort, jsonify, request, send_from_directory
+from flask import Flask, Response, abort, g, jsonify, request, send_from_directory
 from PIL import Image
 
 import base64
@@ -36,6 +36,7 @@ import exports
 import graphical
 import knowledge
 import feedback
+import uploads
 import webui
 import reference_samples as samples
 from access import Access
@@ -48,11 +49,16 @@ DEMO = __name__ == "__main__" and "--demo" in sys.argv
 access = Access()
 
 
+PUBLIC_ENGINE = os.getenv("TITAN_PUBLIC_CHAT", "")
+if os.getenv("TITAN_CONTAINER") == "1" and PUBLIC_ENGINE and not access.host:
+    raise RuntimeError("Configure Cloudflare Access before starting the public viewer")
+
+
 def public_model():
-    if access.host and os.getenv("TITAN_PUBLIC_CHAT") == "strata":
+    if access.host and PUBLIC_ENGINE in ("ollama", "strata"):
         model = os.getenv("TITAN_LLM_MODEL")
         if not model or not os.getenv("TITAN_LLM_URL"):
-            raise RuntimeError("Configure a fixed loopback Strata model and endpoint")
+            raise RuntimeError("Configure a fixed local model and endpoint")
         return model
     return None
 
@@ -61,7 +67,7 @@ _public_generation = threading.BoundedSemaphore(1)
 if public_model() and os.getenv("TITAN_LLM_KEY_FILE"):
     os.environ["TITAN_LLM_KEY"] = Path(os.environ["TITAN_LLM_KEY_FILE"]).read_text().strip()
     if not os.environ["TITAN_LLM_KEY"]:
-        raise RuntimeError("Empty Strata key")
+        raise RuntimeError("Empty local LLM key")
 
 if access.host and not DEMO:
     raise RuntimeError("Cloudflare mode requires --demo. Refusing to discover local slides.")
@@ -77,7 +83,7 @@ if DEMO:
             raise RuntimeError("Run prepare_pannuke.py before --pannuke")
 else:
     ROOT = Path(os.environ.get("TITAN_ROOT", STATIC.parent.parent)).expanduser().resolve()
-CACHE = ROOT / ".viewer_cache"
+CACHE = Path(os.environ.get("TITAN_CACHE", ROOT / ".viewer_cache"))
 
 
 def discover():
@@ -102,6 +108,12 @@ if REFERENCES:
     COHORTS.append(dict(name=samples.COHORT, data_dir="pannuke", results_dir="pannuke_results"))
 app = Flask(__name__, static_folder=None)
 app.config.update(MAX_CONTENT_LENGTH=65536, TRUSTED_HOSTS=["localhost", "127.0.0.1"])
+temporary_images = uploads.Uploads(app, access)
+
+
+def slide_record(sid):
+    temporary = temporary_images.get(sid)
+    return temporary.record if temporary else BY_ID.get(sid)
 
 
 @app.before_request
@@ -289,6 +301,11 @@ _thumb_cache: "OrderedDict[int, Image.Image]" = OrderedDict()
 
 
 def get_slide(sid: int) -> openslide.OpenSlide:
+    temporary = temporary_images.get(sid)
+    if temporary:
+        # Keep the underlying unnamed file alive for the whole request.
+        g.temporary_image = temporary
+        return temporary.slide
     rec = BY_ID.get(sid)
     if not rec or not rec["has_image"]:
         abort(404, "slide image not found")
@@ -368,23 +385,68 @@ def assets(name):
 
 @app.get("/api/slides")
 def api_slides():
+    temporary = temporary_images.get()
     return jsonify(
         {
             "has_reference": bool(REFERENCES),
             "public_demo": bool(access.host),
             "public_model": public_model(),
+            "public_engine": PUBLIC_ENGINE if public_model() else None,
+            "native_apps": sys.platform == "darwin" and not access.host,
             "cohorts": [c["name"] for c in COHORTS],
-            "slides": SLIDES,
+            "slides": SLIDES + ([temporary.record] if temporary else []),
+            "uploads": temporary_images.enabled,
+            "upload_limit_mb": temporary_images.max_bytes // 1024**2,
             "has_atlas": (ROOT / "reports/atlas_manifest.json").is_file(),
             "has_summary": (ROOT / "reports/conch_zeroshot_report.html").is_file(),
         }
     )
 
 
+@app.post("/api/uploads")
+def upload_image():
+    if not temporary_images.enabled:
+        abort(404)
+    expected = f"https://{access.host}" if access.host else request.host_url.rstrip("/")
+    if request.origin != expected:
+        abort(403)
+    request.max_content_length = temporary_images.max_bytes
+    length = request.content_length
+    if not length or length > temporary_images.max_bytes:
+        return jsonify(error="画像のサイズが上限を超えているか、サイズを取得できません。"), 413
+    if request.mimetype != "application/octet-stream":
+        return jsonify(error="画像ファイルを選択してください。"), 415
+    try:
+        mpp = request.headers.get("X-Titan-MPP")
+        if mpp:
+            mpp = float(mpp)
+            if not 0.1 <= mpp <= 1.0:
+                raise ValueError("画素サイズは 0.1〜1.0 µm/px の範囲で指定してください。")
+        return jsonify(temporary_images.add(request.stream, length, mpp)), 201
+    except uploads.UploadFull as exc:
+        return jsonify(error=str(exc)), 429
+    except (ValueError, openslide.OpenSlideError, Image.DecompressionBombError, OSError):
+        return jsonify(error="画像を開けません。対応形式、画素サイズ、一時メモリの空きを確認してください。"), 422
+
+
+@app.post("/api/uploads/<int:sid>/remove")
+def remove_upload(sid):
+    expected = f"https://{access.host}" if access.host else request.host_url.rstrip("/")
+    if request.origin != expected:
+        abort(403)
+    if not temporary_images.remove(sid):
+        abort(404)
+    with _recent_lock:
+        for key in list(_recent):
+            if key[0] == sid:
+                del _recent[key]
+    return jsonify(removed=True)
+
+
 @app.get("/api/slide/<int:sid>/reference")
 @app.get("/api/slide/<int:sid>/sample.zip")
 def sample_data(sid):
-    rec = BY_ID.get(sid)
+    rec = slide_record(sid)
     if not rec or not rec.get("reference"):
         abort(404)
     tile, png = REFERENCES[rec["key"]]
@@ -396,7 +458,7 @@ def sample_data(sid):
 
 @app.get("/api/slide/<int:sid>")
 def api_slide(sid: int):
-    rec = BY_ID.get(sid)
+    rec = slide_record(sid)
     if rec is None:
         abort(404)
     info = dict(rec)
@@ -420,6 +482,8 @@ def api_slide(sid: int):
 
 
 def metrics(rec):
+    if rec.get("uploaded"):
+        return {}
     extra = {}
     key = rec["key"]
     if rec["cohort"] == TISSUE_COHORT["name"] and key in TISSUE["metrics"]:
@@ -528,10 +592,10 @@ def api_knowledge():
 @app.post("/api/slide/<int:sid>/analyze")
 @app.post("/api/slide/<int:sid>/chat")
 def research(sid, kind=None):
-    rec = BY_ID.get(sid)
+    rec = slide_record(sid)
     if rec is None:
         return jsonify(error="スライドが見つかりません。"), 404
-    is_synthetic = DEMO and not rec.get("reference")
+    is_synthetic = DEMO and not (rec.get("reference") or rec.get("uploaded"))
     data = request.get_json(silent=True)
     if not isinstance(data, dict):
         return jsonify(error="JSON object required"), 400
@@ -584,7 +648,7 @@ def research(sid, kind=None):
                 image_url = "data:image/jpeg;base64," + base64.b64encode(buf.getvalue()).decode()
             if access.host and data["engine"] == "local":
                 if not _public_generation.acquire(blocking=False):
-                    return jsonify(error="Strata が回答を作成中です。少し待ってから再度お試しください。"), 429
+                    return jsonify(error="ローカル LLM が回答を作成中です。少し待ってから再度お試しください。"), 429
                 try:
                     return jsonify(respond({**rec, **metrics(rec)}, data, result))
                 finally:
@@ -605,12 +669,13 @@ def research(sid, kind=None):
             if result["regions"][0] == tile["roi"]:
                 result["summary"] = result["summary"].replace("手動指定範囲", "参照 ROI", 1)
             result["summary"] += " 面積と密度は 0.25 µm/px と仮定した参考値です。"
-        cohort = next(c for c in COHORTS if c["name"] == rec["cohort"])
-        markers = ROOT / cohort["results_dir"] / "markers" / (rec["key"] + ".csv")
-        try:
-            result["markers"] = knowledge.region_markers(markers, result["regions"], is_synthetic)
-        except ValueError as exc:
-            result["marker_error"] = str(exc)
+        if not rec.get("uploaded"):
+            cohort = next(c for c in COHORTS if c["name"] == rec["cohort"])
+            markers = ROOT / cohort["results_dir"] / "markers" / (rec["key"] + ".csv")
+            try:
+                result["markers"] = knowledge.region_markers(markers, result["regions"], is_synthetic)
+            except ValueError as exc:
+                result["marker_error"] = str(exc)
         token = secrets.token_urlsafe(24)
         with _recent_lock:
             _recent[sid, token] = {k:v for k,v in result.items() if k != "points"}
@@ -626,7 +691,7 @@ def research(sid, kind=None):
 @app.get("/api/slide/<int:sid>/patches")
 def api_patches(sid: int):
     """h5 のパッチ座標 +色を返す. mode=pca (デフォルト) or mode=cluster (組織クラスタ)."""
-    rec = BY_ID.get(sid)
+    rec = slide_record(sid)
     if rec is None:
         abort(404)
     if not rec["has_h5"]:
@@ -746,11 +811,17 @@ def tile(sid: int, level: int, x: int, y: int):
     tw = min(TILE, math.ceil((w0 - ox) / f))
     th = min(TILE, math.ceil((h0 - oy) / f))
     try:
-        if f <= THUMB_FACTOR:
+        if f <= THUMB_FACTOR or sid not in BY_ID:
             L = s.get_best_level_for_downsample(f)
             # read_region: location/size は level0 座標系。出力を (tw,th) に縮小
             scale = f / s.level_downsamples[L]
-            img = s.read_region((ox, oy), L, (round(tw * scale), round(th * scale))).convert("RGB")
+            read_w, read_h = round(tw * scale), round(th * scale)
+            if sid not in BY_ID:
+                read_w = max(1, min(read_w, math.ceil((w0 - ox) / s.level_downsamples[L])))
+                read_h = max(1, min(read_h, math.ceil((h0 - oy) / s.level_downsamples[L])))
+                if read_w * read_h > 26_000_000:
+                    abort(422, "large uploaded WSI requires a coarse image pyramid")
+            img = s.read_region((ox, oy), L, (read_w, read_h)).convert("RGB")
             if f > 1:
                 img = img.resize((tw, th), Image.BILINEAR)
         else:
@@ -766,11 +837,11 @@ def tile(sid: int, level: int, x: int, y: int):
             if box[2] <= box[0] or box[3] <= box[1]:
                 abort(404)
             img = base.crop(box).resize((tw, th), Image.BILINEAR)
-    except Exception:
+    except openslide.OpenSlideError:
         app.logger.exception("tile error")
         abort(500)
     buf = io.BytesIO()
-    if BY_ID[sid].get("reference"):
+    if (slide_record(sid) or {}).get("reference"):
         img.save(buf, format="PNG")
         return Response(buf.getvalue(), mimetype="image/png")
     img.save(buf, format="JPEG", quality=88)
@@ -805,5 +876,6 @@ if __name__ == "__main__":
         raise SystemExit("Build UI first: npm ci && npm run build")
     from waitress import serve
     port = int(os.getenv("TITAN_PORT", "8700"))
-    print(f"http://127.0.0.1:{port}", flush=True)
-    serve(app, host="127.0.0.1", port=port, threads=8, max_request_body_size=1024**3)
+    bind = "0.0.0.0" if os.getenv("TITAN_CONTAINER") == "1" else "127.0.0.1"
+    print(f"http://{bind}:{port}", flush=True)
+    serve(app, host=bind, port=port, threads=8, max_request_body_size=max(1024**3, temporary_images.max_bytes))

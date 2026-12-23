@@ -5,8 +5,20 @@ import os
 import re
 
 
+def llm_endpoint():
+    url = os.getenv("TITAN_LLM_URL", "http://127.0.0.1:11434/v1")
+    if os.getenv("TITAN_CONTAINER") == "1" and url == "http://ollama:11434/v1":
+        return "ollama", 11434
+    match = re.fullmatch(r"http://(?:localhost|127\.0\.0\.1):([0-9]{1,5})(?:/v1)?/?", url)
+    if not match or not 0 < int(match[1]) <= 65535:
+        raise ValueError("Invalid local endpoint")
+    return "127.0.0.1", int(match[1])
+
+
 def _post(port, path, payload, token=None):
-    conn = http.client.HTTPConnection("127.0.0.1", port, timeout=180)
+    is_llm = path.startswith(("/api/chat", "/v1/"))
+    host = llm_endpoint()[0] if is_llm else "127.0.0.1"
+    conn = http.client.HTTPConnection(host, port, timeout=180)
     headers = {"Content-Type":"application/json"}
     if path.startswith("/v1/") and os.getenv("TITAN_LLM_KEY"):
         headers["Authorization"] = "Bearer " + os.environ["TITAN_LLM_KEY"]
@@ -23,14 +35,13 @@ def _post(port, path, payload, token=None):
 
 
 def complete(instruction, text, model=None):
-    url = os.getenv("TITAN_LLM_URL","http://127.0.0.1:11434/v1")
-    match = re.fullmatch(r"http://(?:localhost|127\.0\.0\.1):([0-9]{1,5})(?:/v1)?/?",url)
+    _, port = llm_endpoint()
     model = model or os.getenv("TITAN_LLM_MODEL","qwen3:4b")
-    if not match or not 0 < int(match[1]) <= 65535 or "cloud" in model.lower() or not re.fullmatch(r"[A-Za-z0-9_.:/-]{1,128}",model) or ".." in model or "://" in model:
+    if "cloud" in model.lower() or not re.fullmatch(r"[A-Za-z0-9_.:/-]{1,128}",model) or ".." in model or "://" in model:
         raise ValueError
     if "qwen3" in model.lower():
         instruction += " /no_think"
-    if int(match[1]) == 11434 and "JSON" in instruction and model.lower().startswith(("qwen3:","gemma4:")):
+    if port == 11434 and "JSON" in instruction and model.lower().startswith(("qwen3:","gemma4:")):
         # Ollama's native API exposes a hard thinking switch for structured research tasks.
         schema = ({"type":"array","items":{"type":"integer","minimum":-1,"maximum":2},
                    "minItems":3,"maxItems":3} if "JSON list" in instruction else
@@ -42,7 +53,7 @@ def complete(instruction, text, model=None):
         if not answer.get("done") or answer.get("done_reason") != "stop":
             raise ValueError
         return answer["message"]["content"].strip()
-    output = _post(int(match[1]),"/v1/chat/completions",dict(
+    output = _post(port,"/v1/chat/completions",dict(
         model=model, temperature=0.1, max_tokens=4096, stream=False,
         messages=[dict(role="system",content=instruction),dict(role="user",content=text)]))
     choice = output["choices"][0]

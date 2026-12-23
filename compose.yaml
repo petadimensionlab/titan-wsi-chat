@@ -1,0 +1,79 @@
+x-viewer: &viewer
+  image: titan-wsi-chat:local
+  build:
+    context: .
+    args:
+      WITH_COLAB_CLI: ${WITH_COLAB_CLI:-0}
+  init: true
+  tmpfs:
+    - "/run/titan-uploads:${TITAN_TMPFS_OPTIONS:-size=2g,mode=1777}"
+  mem_limit: ${TITAN_VIEWER_RAM:-4g}
+  memswap_limit: ${TITAN_VIEWER_RAM:-4g}
+  ulimits:
+    core: 0
+  restart: unless-stopped
+  depends_on:
+    ollama:
+      condition: service_healthy
+
+x-ollama-env: &ollama-env
+  TITAN_LLM_URL: http://ollama:11434/v1
+  TITAN_CONTAINER: "1"
+  TMPDIR: /run/titan-uploads
+  TITAN_UPLOAD_LIMIT_MB: ${TITAN_UPLOAD_LIMIT_MB:-512}
+  TITAN_LLM_MODEL: ${TITAN_LLM_MODEL:-gemma4:e4b}
+  TITAN_VISION_MODEL: ${TITAN_VISION_MODEL:-gemma4:e4b}
+
+services:
+  viewer:
+    <<: *viewer
+    environment:
+      <<: *ollama-env
+      TITAN_ROOT: /data
+      TITAN_CACHE: /tmp/titan-cache
+    ports:
+      - "127.0.0.1:${TITAN_HTTP_PORT:-8700}:8700"
+    volumes:
+      - viewer-home:/home/titan
+
+  ollama:
+    image: ollama/ollama:0.40.25
+    environment:
+      OLLAMA_NO_CLOUD: "1"
+      OLLAMA_NUM_PARALLEL: "1"
+      OLLAMA_MAX_LOADED_MODELS: "1"
+    volumes:
+      - ollama-models:/root/.ollama
+    healthcheck:
+      test: ["CMD", "ollama", "list"]
+      interval: 10s
+      timeout: 5s
+      retries: 8
+    restart: unless-stopped
+
+  viewer-public:
+    <<: *viewer
+    profiles: ["cloudflare"]
+    environment:
+      <<: *ollama-env
+      TITAN_PUBLIC_HOST: ${TITAN_PUBLIC_HOST:-}
+      TITAN_ACCESS_TEAM: ${TITAN_ACCESS_TEAM:-}
+      TITAN_ACCESS_AUD: ${TITAN_ACCESS_AUD:-}
+      TITAN_PUBLIC_CHAT: ollama
+      TITAN_PUBLIC_UPLOADS: ${TITAN_PUBLIC_UPLOADS:-0}
+    volumes:
+      - public-home:/home/titan
+
+  cloudflared:
+    image: cloudflare/cloudflared:latest
+    profiles: ["cloudflare"]
+    depends_on: ["viewer-public"]
+    command: ["tunnel", "--no-autoupdate", "--config", "/etc/cloudflared/config.yml", "run"]
+    volumes:
+      - "${TITAN_TUNNEL_DIR:-./cloudflared.local}:/etc/cloudflared:ro"
+    restart: unless-stopped
+
+volumes:
+  viewer-home:
+  public-home:
+  ollama-models:

@@ -5,6 +5,7 @@ const esc = value => String(value).replace(/[&<>"']/g, ch => ({
 let SLIDES = [], current, viewer, selected, ready, patchData, patchCluster, patchConch;
 let CONCH, TISSUE, roi, analysis, drawing, start, busy, historyLog = [];
 let publicModel = '';
+let publicEngine = '';
 let reference = null;
 const referenceTypes = {
   inflammatory:['炎症性','#007356'], neoplastic:['腫瘍性','#b50045'],
@@ -24,14 +25,16 @@ async function api(path, body) {
 async function init() {
   clearChat();
   const data = await api('/api/slides');
+  $('native').closest('details').hidden = !data.native_apps;
   if (data.public_demo) {
     publicModel = data.public_model || '';
+    publicEngine = data.public_engine || '';
     const engine = $('engine');
     engine.value = publicModel ? 'local' : 'offline';
     engine.disabled = !publicModel;
     if (publicModel) {
       engine.querySelector('[value="auto"]').remove();
-      engine.querySelector('[value="local"]').textContent = 'Strata';
+      engine.querySelector('[value="local"]').textContent = publicEngine === 'ollama' ? 'Ollama' : 'Strata';
       const fixed = document.createElement('small');
       fixed.textContent = 'サーバー固定モデル · ' + publicModel;
       engine.after(fixed);
@@ -46,17 +49,72 @@ async function init() {
     document.querySelector('header span.rounded-md').textContent = data.has_reference ? '認証済み・合成＋実画像' : '認証済み・合成デモ';
   }
   SLIDES = data.slides;
+  $('uploadPanel').hidden = !data.uploads;
+  if (data.uploads) configureUpload(data.upload_limit_mb);
   if (data.has_atlas) loadAtlas();
   $('summaryLink').hidden = !data.has_summary;
   $('counts').textContent = SLIDES.length + ' 件';
   if (!SLIDES.length) $('viewerPlaceholder').textContent =
     'スライドがありません。\n使い方を確認するか、--demo を付けて起動してください。';
   $('cohortFilter').add(new Option('全コホート',''));
+  if (data.uploads) $('cohortFilter').add(new Option('一時アップロード','一時アップロード'));
   data.cohorts.forEach(c => $('cohortFilter').add(new Option(c,c)));
   $('cohortFilter').onchange = $('search').oninput = renderList;
   renderList();
   [TISSUE, CONCH] = await Promise.all(['/api/tissue','/api/conch'].map(p => api(p).catch(() => null)));
   applyOverlay();
+}
+function configureUpload(limit) {
+  const status = $('uploadStatus'), fileInput = $('uploadFile');
+  const send = $('uploadSend'), remove = $('uploadRemove');
+  const refresh = () => {
+    remove.hidden = !SLIDES.some(item => item.uploaded);
+    $('counts').textContent = SLIDES.length + ' 件';
+    renderList();
+  };
+  status.textContent = `1画像 ${limit} MBまで。30分で削除されます。`;
+  remove.hidden = !SLIDES.some(item => item.uploaded);
+  send.onclick = async () => {
+    const file = fileInput.files[0], mpp = $('uploadMPP');
+    if (!file) {status.textContent = '画像ファイルを選択してください。'; return;}
+    if (!mpp.reportValidity()) return;
+    if (file.size > limit * 1024**2) {status.textContent = '画像がアップロード上限を超えています。'; return;}
+    send.disabled = remove.disabled = true;
+    status.textContent = '画像を一時アップロード中…';
+    try {
+      const headers = {'Content-Type':'application/octet-stream'};
+      if (mpp.value) headers['X-Titan-MPP'] = mpp.value;
+      const response = await fetch('/api/uploads',{method:'POST',headers,body:file});
+      const value = await response.json().catch(() => null);
+      if (!response.ok || !value) throw new Error(value?.error || 'アップロードに失敗しました。');
+      SLIDES = SLIDES.filter(item => !item.uploaded);
+      SLIDES.push(value);
+      $('search').value = $('cohortFilter').value = '';
+      fileInput.value = mpp.value = '';
+      refresh();
+      status.textContent = '一時画像を開きました。30分間利用できます。';
+      await selectSlide(value);
+    } catch (error) { status.textContent = error.message; }
+    finally {send.disabled = remove.disabled = false;}
+  };
+  remove.onclick = async () => {
+    const image = SLIDES.find(item => item.uploaded);
+    if (!image) return;
+    send.disabled = remove.disabled = true;
+    try {
+      const response = await fetch('/api/uploads/'+image.id+'/remove',{method:'POST'});
+      if (!response.ok && response.status !== 404) throw new Error('一時画像を削除できませんでした。');
+      SLIDES = SLIDES.filter(item => !item.uploaded);
+      if (selected === image) {
+        const fallback = SLIDES[0];
+        if (fallback) await selectSlide(fallback);
+        else window.location.reload();
+      }
+      refresh();
+      status.textContent = '一時画像を削除しました。';
+    } catch (error) {status.textContent = error.message;}
+    finally {send.disabled = remove.disabled = false;}
+  };
 }
 function renderList() {
   const q = $('search').value.toLowerCase(), c = $('cohortFilter').value;
@@ -93,7 +151,7 @@ async function selectSlide(s) {
   $('sampleDownload').removeAttribute('href');
   if (s.reference) $('sampleDownload').href = '/api/slide/'+s.id+'/sample.zip';
   $('referenceTools').hidden = $('referenceLegend').hidden = $('referenceROI').hidden = !s.reference;
-  $('patchTools').hidden = $('tumor').hidden = !!s.reference;
+  $('patchTools').hidden = $('tumor').hidden = !!(s.reference || s.uploaded);
   $('legend').hidden = $('reportLink').hidden = true;
   $('togglePatches').disabled = true;
   $('togglePatches').checked = false;
@@ -670,8 +728,8 @@ $('compose').onsubmit = async event => {
     });
     if (slide !== current) return;
     pending.remove();
-    window.titanLog?.('chat',{slide:slide.id,engine:publicModel && data.engine==='local'?'strata':data.engine});
-    const localLabel = publicModel ? 'Strata · ' + publicModel : 'ローカル LLM';
+    window.titanLog?.('chat',{slide:slide.id,engine:publicModel && data.engine==='local'?publicEngine:data.engine});
+    const localLabel = publicModel ? (publicEngine === 'ollama' ? 'Ollama' : 'Strata') + ' · ' + publicModel : 'ローカル LLM';
     message(data.engine === 'local' ? localLabel : 'オフライン（定型）',data.answer);
     if (data.warning) message('お知らせ',data.warning);
     historyLog.push({role:'user',content:question},{role:'assistant',content:data.answer.slice(0,2000)});

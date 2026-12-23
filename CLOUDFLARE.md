@@ -58,19 +58,25 @@ curl -I https://viewer.example.org/api/slides
 .venv/bin/python mac_cloudflare.py stop
 ```
 
-ログアウト、電源オフ、スリープ、ネットワーク断の間は配信できません。ログイン時に再起動します。プロジェクトの移動後は connect を再実行します。設定とログは ~/.cloudflared、起動項目は ~/Library/LaunchAgents に保存します。公開版は既定では定型回答のみです。下記の設定で Strata を選べます。知識グラフ検索、VectorCraft ZIP、Mac アプリ起動、RNA 解析、Colab、文献調査、翻訳、Open WebUI 連携はローカル版専用です。
+ログアウト、電源オフ、スリープ、ネットワーク断の間は配信できません。ログイン時に再起動します。プロジェクトの移動後は connect を再実行します。設定とログは ~/.cloudflared、起動項目は ~/Library/LaunchAgents に保存します。公開版は既定では定型回答のみです。下記の設定で Ollama を選べます。知識グラフ検索、VectorCraft ZIP、Mac アプリ起動、RNA 解析、Colab、文献調査、翻訳、Open WebUI 連携はローカル版専用です。
 
-The Mac must stay logged in, awake and connected. Re-run connect after moving the project. Public chat uses templates unless the Strata option below is enabled. Knowledge graph queries, native apps, VectorCraft ZIP, RNA, Colab, research, translation and Open WebUI are unavailable from the public origin.
+The Mac must stay logged in, awake and connected. Re-run connect after moving the project. Public chat uses templates unless a local model option below is enabled. Knowledge graph queries, native apps, VectorCraft ZIP, RNA, Colab, research, translation and Open WebUI are unavailable from the public origin.
 
-## Strata をサーバー側で呼び出す / Server-side Strata
+## Ollama をサーバー側で呼び出す / Server-side Ollama
 
-Mac で導入済みのモデルを使う場合は、上記の connect コマンドの末尾に `--strata nemochonk-ultra` のようにモデルのプロファイル名を付けます。Strata の `models list` に表示され、~/.local/share/strata/install/strata-MODEL.json が存在するものを選びます。引数なしで再度 connect すると専用の推論サーバーを停止し、定型回答に戻ります。モデルを二重にロードするとメモリを消費するため、Strata デスクトップ側の手動ロードは不要です。
+Linuxは [Docker Compose の Cloudflare 手順](LINUX.md#cloudflare-access) を使用します。macOSの既存環境では connect コマンドに `--ollama MODEL` を追加します。先にローカルOllamaにモデルを取得します。公開用ビューアは同じホスト内のOllamaを使用し、サーバーで指定したモデルでテキストのみ受け付けます。ブラウザーにはOllamaを公開しません。Strataを使用する既存手順には `--strata MODEL` も残しています。
 
-- Mac へのログイン時に Strata CLI を --offline で起動します。127.0.0.1 のポート 18970 に限定し、アプリと推論サーバーは ~/.cloudflared/pathology-strata.key を使用します。この鍵をブラウザに渡したり、ポートを Tunnel に登録したりしないでください。
-- Access 認証後の質問、直近の会話と数値の要約だけをモデルに渡します。ブラウザからの画像添付、モデル変更、ツール実行には対応しません。チャット通信は Cloudflare を経由します。個人情報は入力しないでください。
-- 起動直後のロード中や応答失敗時には警告と定型回答を表示します。画面に「Strata · モデル名」が付いた回答が実際の推論です。同時に実行できる質問は1件です。
+For Linux, see [Docker deployment](LINUX.md#cloudflare-access). For the legacy macOS helper, append `--ollama MODEL` to `connect`. Pull the local model first. Access authenticates the viewer, which sends text to the fixed model. Keep Ollama off the public network.
 
-Append `--strata MODEL` to connect for a fixed, installed Strata profile. The optional login job serves text requests on loopback only. Keep the API key private. The label on each response distinguishes model output from the offline fallback. Use connect without the option to disable this service. No separate exposure of the model endpoint is required.
+## 許可する利用者 / Allowed users
+
+Cloudflare Zero Trustの **Access → Applications → 対象アプリ → Policies** で、Allowポリシーの **Include → Emails** に管理者が承認したアドレスを個別に追加します。ドメイン全体やEveryoneの許可は使いません。ログイン方法にOne-time PINを有効にすると、初回の利用者も自分のメールに届くコードでログインできます。
+
+利用者が自分でパスワードを設定する構成では、Cloudflare Accessにメール確認付きのOIDC IDプロバイダーを接続し、IDプロバイダーで登録とパスワード再設定を管理します。Access側のメール許可リストはその場合も適用します。
+
+アプリでも署名検証済みのJWTのメールを照合する場合は、公開ビューアに `TITAN_ACCESS_EMAILS_FILE` を指定できます。UTF-8のファイルに1行1アドレスを書き、Gitの外に保管します。Dockerではファイルを読み取り専用でマウントします。この設定を使う場合は、Accessとアプリの両方で同じアドレスを許可し、変更後は許可済みと未許可のアカウントで確認します。
+
+Add approved addresses individually under **Access → Applications → Policies → Allow → Include → Emails**. The built-in One-time PIN provider sends a login code to the verified address. For password-based self-registration, connect an OIDC provider with verified email and keep the same Access policy. Optionally mount a local line-by-line allowlist via `TITAN_ACCESS_EMAILS_FILE` for the viewer's signed-token check.
 
 ## 参照画像と改善リクエスト / Samples and feedback
 

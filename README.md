@@ -1,5 +1,7 @@
 # TITAN WSI Chat
 
+Linux・Docker Composeでの起動は [Linux導入手順 / Linux deployment](LINUX.md) を参照してください。
+
 [実画像・実機での検証 / Validation](VALIDATION.md) · [候補核の検出 / PanNuke](NUCLEI_VALIDATION.md)
 
 PanNuke の肺80枚で形態候補の F1 は17.65%でした。GigaTIME の公式50ペアで既知の細胞領域を使った評価では CD20 の実測陽性25個が全て陰性予測でした。免疫細胞の定量には使えません。
@@ -60,7 +62,7 @@ Ollama を同じ PC で起動し、使うモデルだけを事前取得してく
 | 中 / Mid | 16–24 GB | qwen3-vl:8b | 画像と指標の説明 / Image and metric discussion |
 | 高 / High | 48 GB+ | qwen3-vl:32b | 詳しい質問 / Detailed questions |
 
-量子化モデルと短い文脈を想定した概算です。GPU、画像サイズ、同時利用で変動します。既定の文章モデルは qwen3:4b、画像は gemma4:e4b です。TITAN_LLM_MODEL は既定の文章モデル、TITAN_LLM_URL は OpenAI 互換の HTTP 接続先（既定 http://127.0.0.1:11434/v1 ）です。ループバックのみ対応します。外部転送のないサーバーとローカル重みを使い、Ollama 側で OLLAMA_NO_CLOUD=1 を設定してください。質問に識別情報を含めないでください。
+量子化モデルと短い文脈を想定した概算です。GPU、画像サイズ、同時利用で変動します。既定の文章モデルは qwen3:4b、画像は gemma4:e4b です。TITAN_LLM_MODEL は既定の文章モデル、TITAN_LLM_URL は OpenAI 互換の HTTP 接続先（既定 http://127.0.0.1:11434/v1 ）です。ネイティブ版はループバックを使用します。LinuxのCompose版は内部のOllamaサービスに接続し、既定のモデルはLinux導入手順に記載しています。外部転送のないサーバーとローカル重みを使い、Ollama 側で OLLAMA_NO_CLOUD=1 を設定してください。質問に識別情報を含めないでください。
 
 ### 手元のデータ / Local data
 
@@ -161,9 +163,9 @@ Preparing a notebook is local. The notebook contains sensitive data. A separate 
 ### Research, translation and figures
 
 - 「Deep Research (EN)」は [Google Gemini の deep-research](https://github.com/google-gemini/demolab/blob/main/skills/deep-research/SKILL.md) を読み、3 系統の文献検索、引用選択、英語での解釈を行います。ローカルモデルが利用できない場合は原文抜粋のレポートになります。検索前に表示する語だけを OpenAlex に、論文 ID を Europe PMC に送ります。手動の SearXNG 検索は SEARXNG_URL（既定 http://127.0.0.1:8080 ）で JSON を有効にしてください。OPENALEX_API_KEY は任意です。
-- Strata はこの PC 限定の OpenAI 互換サーバーとして起動します。SearXNG とポートを分け、例として TITAN_LLM_URL=http://127.0.0.1:8090/v1、TITAN_LLM_MODEL に読み込んだモデル名、必要なら TITAN_LLM_KEY に鍵を設定します。ツールや外部転送を無効にします。
+- 英語レポートの生成には Ollama を使用できます。SearXNG とポートを分け、TITAN_LLM_MODEL に読み込んだローカルモデル名を設定します。モデルの外部転送を無効にします。
 - 原文と日本語訳を並べて表示します。Ollama または [translate-local-webUI](https://github.com/petadimensionlab/translate-local-webUI) の API に接続します。後者のポートは TITAN_PLAMO_PORT（既定 8081）、認証は TITAN_PLAMO_TOKEN です。タイトル、抄録、抜粋、入手できる公開本文、貼り付けた英文に対応します。
 - 「Graphical Abstract」は元データの数値を使って編集可能な SVG を生成します。表題は任意でローカル LLM に依頼できます。VectorCraft 一式には vectorcraft-cli が必要です。VECTORCRAFT_CLI で実行ファイルの場所を指定できます。MCP を一時フォルダに限定して AI、PDF、PNG、VectorCraft 形式も生成します。Mac のアプリ連携は Downloads/TITAN に保存してインストール済みの指定アプリで開きます。
 - [浸潤モデル](http://127.0.0.1:8700/simulation/) は [個体ベースの Gillespie 法](https://github.com/petadimensionlab/i-based-gillespe-mojo) を参考にしたブラウザ内の探索用計算です。周辺から腫瘍内への移動、増殖、消失を反復し、中央値と 10–90 パーセンタイルを表示します。パラメーターは手動入力です。
 
-English research reports use three parallel searches, source excerpts and local synthesis. Set a loopback OpenAI-compatible Strata endpoint and model with TITAN_LLM_URL and TITAN_LLM_MODEL, plus TITAN_LLM_KEY when required. Only explicitly selected web queries and public article IDs are sent to literature services. Use Ollama or a local PLaMo API for Japanese translation. VectorCraft MCP optionally exports editable diagrams. Native macOS handoff requires the selected application. The independent browser simulator uses illustrative rates and exports all replicates to CSV. It does not infer patient-specific kinetics.
+English research reports use three parallel searches, source excerpts and local synthesis. Set a local Ollama model with TITAN_LLM_MODEL. The Compose deployment supplies the internal Ollama endpoint. Only explicitly selected web queries and public article IDs are sent to literature services. Use Ollama or a local PLaMo API for Japanese translation. VectorCraft MCP optionally exports editable diagrams. Native macOS handoff requires the selected application. The independent browser simulator uses illustrative rates and exports all replicates to CSV. It does not infer patient-specific kinetics.
