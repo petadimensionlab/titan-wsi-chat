@@ -1,0 +1,15 @@
+x-telegram: &telegram
+  TITAN_TELEGRAM_BOT_TOKEN_FILE: /run/secrets/titan_telegram_token
+  TITAN_TELEGRAM_CHAT_ID: ${TITAN_TELEGRAM_CHAT_ID:?Set the numeric Telegram chat ID}
+
+services:
+  viewer:
+    environment: *telegram
+    secrets: [titan_telegram_token]
+  viewer-public:
+    environment: *telegram
+    secrets: [titan_telegram_token]
+
+secrets:
+  titan_telegram_token:
+    file: ${TITAN_TELEGRAM_BOT_TOKEN_FILE:?Set the path to a private bot token file}

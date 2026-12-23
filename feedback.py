@@ -1,86 +1,124 @@
-"""Private feedback inbox. Delivery is optional and requires explicit consent."""
+"""Private feedback inbox with optional queued Telegram notifications."""
 from __future__ import annotations
 
 from collections import deque
 from datetime import datetime, timezone
-from email.message import EmailMessage
+import fcntl
+import http.client
 import hashlib
 import json
 import os
 from pathlib import Path
 import re
 import secrets
-import smtplib
-import ssl
+import tempfile
 import threading
 import time
 
 from flask import jsonify, request
 
 
-def _store(record):
+TELEGRAM_HOST = "api.telegram.org"
+CATEGORIES = {"feature": "機能の改善・追加", "bug": "不具合", "other": "その他"}
+
+
+def _inbox():
     inbox = Path.home() / "Library" / "Application Support" / "TITAN Viewer" / "feedback"
     inbox.mkdir(mode=0o700, parents=True, exist_ok=True)
     if inbox.is_symlink() or inbox.stat().st_uid != os.getuid():
         raise OSError("Unsafe inbox")
     inbox.chmod(0o700)
-    with (inbox / (record["id"] + ".json")).open("x", encoding="utf-8") as out:
-        # The enclosing directory is private even before chmod.
-        os.fchmod(out.fileno(), 0o600)
-        json.dump(record, out, ensure_ascii=False)
-        out.write("\n")
+    return inbox
 
 
-def _address(name):
-    value = os.getenv(name, "")
-    return value if re.fullmatch(r"[^\s@,;<>]+@[^\s@,;<>]+", value) else None
-
-
-def _config():
-    host = os.getenv("TITAN_SMTP_HOST")
-    sender = _address("TITAN_SMTP_FROM")
-    recipient = _address("TITAN_FEEDBACK_TO")
-    user = os.getenv("TITAN_SMTP_USER")
-    password = os.getenv("TITAN_SMTP_PASSWORD")
-    port = os.getenv("TITAN_SMTP_PORT", "465")
-    if not (host and sender and recipient) or port not in ("465", "587"):
-        return None
-    secret = os.getenv("TITAN_SMTP_PASSWORD_FILE")
-    if secret:
-        try:
-            password = Path(secret).expanduser().read_text(encoding="utf-8").strip()
-        except (OSError, ValueError):
-            return None
-        if not password:
-            return None
-    if bool(user) != bool(password):
-        return None
-    return host, port, sender, recipient, user, password
-
-
-def _notify(record):
-    config = _config()
-    if not config:
-        return "unconfigured"
-    host, port, sender, recipient, user, password = config
+def _write(record, path):
+    temp = None
     try:
-        msg = EmailMessage()
-        msg["From"] = sender
-        msg["To"] = recipient
-        msg["Subject"] = f"TITAN Viewer feedback [{record['category']}] {record['id']}"
-        msg.set_content(record["message"])
-        context = ssl.create_default_context()
-        smtp = (smtplib.SMTP_SSL(host, 465, timeout=10, context=context) if port == "465"
-                else smtplib.SMTP(host, 587, timeout=10))
-        with smtp:
-            if port == "587":
-                smtp.starttls(context=context)
-            if user:
-                smtp.login(user, password)
-            smtp.send_message(msg, from_addr=sender, to_addrs=[recipient])
-        return "sent"
-    except (OSError, ValueError, smtplib.SMTPException):
-        return "failed"
+        with tempfile.NamedTemporaryFile(dir=path.parent, prefix=".feedback-", mode="w",
+                                         encoding="utf-8", delete=False) as out:
+            temp = Path(out.name)
+            json.dump(record, out, ensure_ascii=False)
+            out.write("\n")
+        temp.replace(path)
+    finally:
+        if temp is not None:
+            temp.unlink(missing_ok=True)
+
+
+def _store(record):
+    _write(record, _inbox() / (record["id"] + ".json"))
+
+
+def _telegram_settings():
+    secret = os.getenv("TITAN_TELEGRAM_BOT_TOKEN_FILE")
+    chat = os.getenv("TITAN_TELEGRAM_CHAT_ID", "")
+    if secret and re.fullmatch(r"-?[1-9][0-9]{0,18}", chat):
+        return Path(secret).expanduser(), chat
+    return None
+
+
+def _send_telegram(settings, record):
+    secret, chat = settings
+    connection = None
+    try:
+        token = secret.read_text(encoding="utf-8").strip()
+        if not re.fullmatch(r"[0-9]{4,20}:[A-Za-z0-9_-]{20,100}", token):
+            return False
+        message = (f"TITAN Viewer 改善リクエスト\n受付番号 {record['id']}\n"
+                   f"分類 {CATEGORIES[record['category']]}\n\n{record['message']}")
+        body = json.dumps({"chat_id": chat, "text": message,
+                           "link_preview_options": {"is_disabled": True}}).encode()
+        connection = http.client.HTTPSConnection(TELEGRAM_HOST, timeout=10)
+        connection.request("POST", f"/bot{token}/sendMessage", body,
+                           {"Content-Type": "application/json"})
+        response = connection.getresponse()
+        return response.status == 200 and json.loads(response.read(32768)).get("ok") is True
+    except (OSError, ValueError, TypeError, AttributeError, http.client.HTTPException):
+        return False
+    finally:
+        if connection is not None:
+            connection.close()
+
+
+def _deliver_pending():
+    settings = _telegram_settings()
+    if settings is None:
+        return
+    inbox = _inbox()
+    # The local and Cloudflare processes may share this inbox.
+    with (inbox / ".telegram.lock").open("a", encoding="utf-8") as lock:
+        try:
+            fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        except BlockingIOError:
+            return
+        records = []
+        for path in inbox.glob("*.json"):
+            try:
+                record = json.loads(path.read_text(encoding="utf-8"))
+                if record.get("telegram") == "pending":
+                    records.append((record["created_at"], path, record))
+            except (OSError, ValueError, AttributeError, KeyError):
+                continue
+        for _, path, record in sorted(records)[:5]:
+            if not _send_telegram(settings, record):
+                break
+            record["telegram"] = "sent"
+            _write(record, path)
+
+
+def start_telegram_worker():
+    if _telegram_settings() is None:
+        return
+
+    def run():
+        while True:
+            try:
+                _deliver_pending()
+            except OSError:
+                pass  # Keep queued records for the next attempt.
+            time.sleep(30)
+
+    threading.Thread(target=run, name="feedback-telegram", daemon=True).start()
 
 
 def install(app, access):
@@ -91,7 +129,7 @@ def install(app, access):
 
     @app.get("/api/feedback")
     def feedback_settings():
-        return jsonify(recipient=_address("TITAN_FEEDBACK_TO"), smtp=bool(_config()))
+        return jsonify(telegram=_telegram_settings() is not None)
 
     @app.post("/api/feedback")
     def feedback():
@@ -101,16 +139,16 @@ def install(app, access):
         if request.content_length is None or request.content_length > 16384:
             return jsonify(error="送信サイズが大きすぎます。"), 413
         data = request.get_json(silent=True)
-        if not isinstance(data, dict) or set(data) - {"category", "message", "notify"}:
+        if not isinstance(data, dict) or set(data) - {"category", "message"}:
             return jsonify(error="入力項目を確認してください。"), 400
         category = data.get("category")
         text = data.get("message")
-        notify = data.get("notify", False)
-        if category not in ("feature", "bug", "other") or not isinstance(notify, bool):
-            return jsonify(error="分類とメール送信の設定を確認してください。"), 400
+        if not isinstance(category, str) or category not in CATEGORIES:
+            return jsonify(error="分類を確認してください。"), 400
         if (not isinstance(text, str) or not text.strip() or len(text) > 2000
-                or re.search(r"[\x00-\x08\x0b\x0c\x0e-\x1f\ud800-\udfff]", text)):
-            return jsonify(error="本文は1〜2000文字で入力してください。"), 400
+                or re.search(r"[\x00-\x08\x0b\x0c\x0e-\x1f\ud800-\udfff]", text)
+                or len(text.encode("utf-16-le")) > 7800):
+            return jsonify(error="本文は1〜2000文字で入力してください。絵文字が多い場合は短くしてください。"), 400
         token = request.headers.get("Cf-Access-Jwt-Assertion", "") if access.host else "local"
         actor = hashlib.sha256(token.encode()).digest()
         with lock:
@@ -121,11 +159,11 @@ def install(app, access):
                 return jsonify(error="送信回数の上限です。10分後に再度お試しください。"), 429, {"Retry-After": "600"}
             recent.append((now, actor))
 
+        status = "pending" if _telegram_settings() is not None else "unconfigured"
         record = dict(id=secrets.token_hex(16), created_at=datetime.now(timezone.utc).isoformat(),
-                      category=category, message=text.strip(), notify=notify)
+                      category=category, message=text.strip(), telegram=status)
         try:
             _store(record)
         except OSError:
             return jsonify(error="保存できませんでした。管理者にご連絡ください。"), 500
-        status = _notify(record) if notify else "not_requested"
-        return jsonify(saved=True, id=record["id"], notified=status == "sent", notification=status), 201
+        return jsonify(saved=True, id=record["id"], notification=status), 201

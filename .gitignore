@@ -93,3 +93,6 @@
 !/compose.data.yaml
 !/LINUX.md
 !/uploads.py
+
+!/compose.telegram.yaml
+!/compose.mac.yaml

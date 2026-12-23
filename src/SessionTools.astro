@@ -7,7 +7,7 @@
     <h2 id="feedbackTitle">改善リクエスト</h2>
     <button type="button" id="feedbackClose" aria-label="閉じる">閉じる</button>
   </div>
-  <p>分類と本文をこのサーバーに保存します。画像、解析ログ、会話は添付しません。患者名や検体番号などの機密情報は入力しないでください。</p>
+  <p>分類と本文をこのサーバーに保存します。通知が設定されている場合は、入力内容と受付番号を管理者のTelegramに送ります。画像、解析ログ、会話は添付しません。患者名や検体番号などの機密情報は入力しないでください。</p>
   <form id="feedbackForm">
     <label>分類
       <select id="feedbackCategory">
@@ -19,12 +19,10 @@
     <label>ご要望（2,000文字以内）
       <textarea required id="feedbackText" maxlength="2000" rows="6" placeholder="どの画面で、何ができると便利ですか？"></textarea>
     </label>
-    <label hidden id="feedbackOpt"><input type="checkbox" id="feedbackNotify"/> 管理者にもメールで通知する</label>
     <p id="feedbackHint"></p>
     <button type="submit" id="feedbackSave">サーバーに保存</button>
   </form>
   <p id="feedbackResult" role="status"></p>
-  <a hidden id="feedbackDraft">メールを作成して送る ↗</a>
 </dialog>
 <link rel="stylesheet" href="/static/session-log.css" />
 <script is:inline defer src="/static/session-log.js"></script>
@@ -42,8 +40,6 @@
   #feedbackDialog select,#feedbackDialog textarea {display:block;box-sizing:border-box;width:100%;margin:4px 0;padding:9px;border:1px solid #b4cad0;border-radius:6px;font:14px/1.5 system-ui;resize:vertical}
   #feedbackDialog button {border-radius:7px;padding:8px 14px;cursor:pointer}
   #feedbackDialog #feedbackSave {background:#006f66;color:white}
-  #feedbackDialog #feedbackDraft {color:#006f66;text-decoration:underline}
   #feedbackDialog #feedbackClose {background:#eef4f6;color:#17384a}
-  #feedbackDialog #feedbackNotify {width:auto}
   @media(max-width:1050px) {header:has(#sessionTools){flex-wrap:wrap;height:auto;padding-block:8px;gap:6px} header:has(#sessionTools) h1 span {display:none}}
 </style>

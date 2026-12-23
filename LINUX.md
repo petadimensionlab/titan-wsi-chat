@@ -13,7 +13,7 @@ docker compose exec ollama ollama pull gemma4:e4b
 
 NVIDIA GPUを利用する場合は、LinuxにNVIDIA Container Toolkitを設定してから `docker compose -f compose.yaml -f compose.gpu.yaml up -d --build viewer` を使用します。
 
-Use Docker Engine and Compose v2. The default viewer is a loopback-only demo. Ollama is reachable only inside the Compose network. The commands above download local model weights into a named volume. The GPU overlay expects NVIDIA Container Toolkit on Linux.
+Use Docker Engine and Compose v2. On Docker Desktop for Mac, add `-f compose.mac.yaml` after `-f compose.yaml` to reach the existing macOS Ollama server. The default viewer is a loopback-only demo. Ollama is reachable only inside the Compose network. The commands above download local model weights into a named volume. The GPU overlay expects NVIDIA Container Toolkit on Linux.
 
 ## 非公開の研究データ / Private research data
 

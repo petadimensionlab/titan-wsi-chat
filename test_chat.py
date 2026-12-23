@@ -107,6 +107,15 @@ class ChatTests(unittest.TestCase):
             self.assertEqual(respond({}, {"message": "summary"})["engine"], "local")
         conn.assert_called_once_with("ollama", 11434, timeout=60)
 
+    def test_mac_docker_endpoint(self):
+        from local_text import llm_endpoint
+        endpoint = "http://host.docker.internal:11434/v1"
+        with patch.dict("os.environ", TITAN_LLM_URL=endpoint, TITAN_CONTAINER="1"):
+            self.assertEqual(llm_endpoint(), ("host.docker.internal", 11434))
+        with patch.dict("os.environ", TITAN_LLM_URL=endpoint, TITAN_CONTAINER="0"):
+            with self.assertRaises(ValueError):
+                llm_endpoint()
+
     def test_validation(self):
         for payload in (None, {}, {"message": " "}, {"message": "a" * 2001},
                         {"message": "hi", "history": [{"role": "system", "content": "test"}]},

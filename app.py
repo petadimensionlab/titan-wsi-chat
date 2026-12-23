@@ -875,6 +875,7 @@ if __name__ == "__main__":
     if not (STATIC / "index.html").exists():
         raise SystemExit("Build UI first: npm ci && npm run build")
     from waitress import serve
+    feedback.start_telegram_worker()
     port = int(os.getenv("TITAN_PORT", "8700"))
     bind = "0.0.0.0" if os.getenv("TITAN_CONTAINER") == "1" else "127.0.0.1"
     print(f"http://{bind}:{port}", flush=True)

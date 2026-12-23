@@ -82,15 +82,13 @@ Add approved addresses individually under **Access → Applications → Policies
 
 [README](README.md) の手順で参照画像を準備し、connect に `--pannuke` を追加すると、固定 SHA-256 に一致する画像3枚と注釈が読み込まれます。通常の患者データは探索しません。利用者は ZIP 形式で取得できるため、非商用研究とデータの利用条件を確認してください。
 
-改善リクエストは管理者の Mac の ~/Library/Application Support/TITAN Viewer/feedback に保管されます。自動削除されないため管理者が必要に応じて整理します。メール作成リンク用の宛先は `TITAN_FEEDBACK_TO` で設定します。自動通知する場合は connect 実行前に次の環境変数を設定し、再設定時にも同じ値を指定してください。通知は送信者がチェックした場合だけです。メールの到達は受信側でも確認してください。
+改善リクエストはサーバーの `~/Library/Application Support/TITAN Viewer/feedback` に保管されます。Telegram通知には、BotFatherで管理するボットのトークンファイルと、管理者が指定した数値チャットIDを設定します。既存のHermesボットも使用できます。個人チャットに送る場合は受信者がボットの「開始」を押します。グループならボットを追加し、投稿権限を確認します。
 
 ```sh
-export TITAN_FEEDBACK_TO=admin@example.org
-export TITAN_SMTP_HOST=smtp.example.org
-export TITAN_SMTP_PORT=465
-export TITAN_SMTP_FROM=viewer@example.org
-export TITAN_SMTP_USER=viewer@example.org
-export TITAN_SMTP_PASSWORD_FILE="$HOME/.cloudflared/titan-smtp-password"
+export TITAN_TELEGRAM_BOT_TOKEN_FILE="$HOME/.cloudflared/titan-telegram-token"
+export TITAN_TELEGRAM_CHAT_ID=123456789
 ```
 
-Keep the password in a private file (mode 0600) outside the repository. Use SMTP over TLS on 465 or STARTTLS on 587. The macOS helper only passes the password file path. The notification contains the manually entered request, category and receipt ID. It never attaches session logs or slides. Without SMTP the address opens a user-controlled draft after saving. No automatic inbox cleanup is scheduled.
+トークンだけを書いた非公開ファイルを用意し、パスと通知先を設定してビューアを再起動します。既存のMac公開版を `mac_cloudflare.py connect` で起動する場合は、その前に設定します。Dockerでは `compose.telegram.yaml` を追加し、コンテナのユーザー（UID 10001）が読み取れるよう、ホストで必要最小限の権限を付けます。Telegram Bot APIへ受付番号・分類・入力本文を送ります。失敗時は約30秒ごとに再試行します。通信断などで送達結果が不明な場合は同じ受付番号が再送されることがあります。過去の保存済みリクエストは自動送信されません。
+
+Keep the bot token in a dedicated secret file outside Git. Set the file path and numeric chat ID, then restart the viewer. Use the optional Compose overlay to mount the file read-only. The receiver needs to have started the bot or authorized it to post in the group. Hermes can share the same Telegram bot, and the viewer sends plain text to the Telegram Bot API directly. The inbox retries queued requests without attaching slides, analysis logs or chat.

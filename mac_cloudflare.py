@@ -132,8 +132,8 @@ def main():
             if not reference_samples.load(Path(tmp)):
                 parser.error("Run prepare_pannuke.py first")
         command.append("--pannuke")
-    for key in ("TITAN_ACCESS_EMAILS_FILE", "TITAN_FEEDBACK_TO", "TITAN_SMTP_HOST", "TITAN_SMTP_FROM", "TITAN_SMTP_PORT",
-                "TITAN_SMTP_USER", "TITAN_SMTP_PASSWORD_FILE"):
+    for key in ("TITAN_ACCESS_EMAILS_FILE", "TITAN_TELEGRAM_BOT_TOKEN_FILE",
+                "TITAN_TELEGRAM_CHAT_ID"):
         if os.getenv(key):
             env[key] = os.environ[key]
     if args.action == "lock":

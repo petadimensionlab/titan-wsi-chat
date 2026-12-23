@@ -7,8 +7,10 @@ import re
 
 def llm_endpoint():
     url = os.getenv("TITAN_LLM_URL", "http://127.0.0.1:11434/v1")
-    if os.getenv("TITAN_CONTAINER") == "1" and url == "http://ollama:11434/v1":
-        return "ollama", 11434
+    if os.getenv("TITAN_CONTAINER") == "1":
+        for host in ("ollama", "host.docker.internal"):
+            if url == f"http://{host}:11434/v1":
+                return host, 11434
     match = re.fullmatch(r"http://(?:localhost|127\.0\.0\.1):([0-9]{1,5})(?:/v1)?/?", url)
     if not match or not 0 < int(match[1]) <= 65535:
         raise ValueError("Invalid local endpoint")

@@ -1,0 +1,11 @@
+services:
+  viewer:
+    depends_on: !reset {}
+    environment:
+      TITAN_LLM_URL: http://host.docker.internal:11434/v1
+  viewer-public:
+    depends_on: !reset {}
+    environment:
+      TITAN_LLM_URL: http://host.docker.internal:11434/v1
+  ollama:
+    profiles: ["container-ollama"]

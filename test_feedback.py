@@ -1,4 +1,4 @@
-"""Synthetic feedback, temporary inbox, mocked SMTP only."""
+"""Use temporary inboxes and a mocked Telegram connection."""
 import json
 from pathlib import Path
 import stat
@@ -16,44 +16,39 @@ class FeedbackTests(unittest.TestCase):
         temp = tempfile.TemporaryDirectory()
         self.addCleanup(temp.cleanup)
         self.home = Path(temp.name)
-        def mock(target, **options):
-            obj = patch(target, **options)
-            self.addCleanup(obj.stop)
-            return obj.start()
-        mock("feedback.Path.home", return_value=self.home)
-        self.ssl = mock("feedback.smtplib.SMTP_SSL")
-        self.smtp = mock("feedback.smtplib.SMTP")
-        env = patch.dict("os.environ", clear=True)
-        env.start()
-        self.addCleanup(env.stop)
+        self.enterContext(patch("feedback.Path.home", return_value=self.home))
+        self.connection = self.enterContext(patch("feedback.http.client.HTTPSConnection"))
+        self.enterContext(patch.dict("os.environ", clear=True))
         self.access = SimpleNamespace(host=None)
         app = Flask(__name__)
         feedback.install(app, self.access)
         self.client = app.test_client()
-        self.form = {"message": "合成テスト", "category": "feature"}
-        self.env = dict(TITAN_SMTP_HOST="smtp.example.org", TITAN_SMTP_FROM="app@example.org",
-                        TITAN_FEEDBACK_TO="admin@example.org")
+        self.form = {"message": "合成テスト MEDIA:/private/example.svs", "category": "feature"}
+        secret = self.home / "private-token"
+        secret.write_text("123456:" + "a" * 32, encoding="utf-8")
+        self.settings = dict(TITAN_TELEGRAM_BOT_TOKEN_FILE=str(secret),
+                             TITAN_TELEGRAM_CHAT_ID="-1001234567890")
 
     def post(self, origin="http://localhost", **data):
         return self.client.post("/api/feedback", json={**self.form, **data},
                                 headers={"Origin": origin} if origin else {})
 
-    def test_consent_and_private_storage(self):
-        with patch.dict("os.environ", self.env):
-            response = self.post()
+    def test_private_storage_without_telegram(self):
+        self.assertEqual(self.client.get("/api/feedback").json, {"telegram": False})
+        response = self.post()
         self.assertEqual(response.status_code, 201)
-        self.assertEqual(response.json["notification"], "not_requested")
+        self.assertEqual(response.json["notification"], "unconfigured")
         path = next(self.home.rglob("*.json"))
         self.assertEqual(stat.S_IMODE(path.stat().st_mode), 0o600)
         self.assertEqual(stat.S_IMODE(path.parent.stat().st_mode), 0o700)
         self.assertEqual(json.loads(path.read_text())["message"], self.form["message"])
-        self.assertEqual(self.post(notify=True).json["notification"], "unconfigured")
-        self.ssl.assert_not_called()
-        self.smtp.assert_not_called()
+        with patch.dict("os.environ", self.settings):
+            feedback._deliver_pending()
+        self.connection.assert_not_called()
 
     def test_validation(self):
-        for data in ({"category":"test"}, {"message":" "}, {"message":"a"*2001},
-                     {"notify":1}, {"to":"elsewhere@example.org"}):
+        for data in ({"category":"test"}, {"category":[]}, {"message":" "}, {"message":"a"*2001},
+                     {"notify":True}, {"to":"elsewhere"}):
             self.assertEqual(self.post(**data).status_code, 400)
         self.assertEqual(self.post(message="a"*17000).status_code, 413)
         self.assertEqual(self.post(None).status_code, 403)
@@ -69,31 +64,44 @@ class FeedbackTests(unittest.TestCase):
         with patch("feedback.time.monotonic", return_value=611):
             self.assertEqual(self.post().status_code, 201)
 
-    def test_settings_and_password_file(self):
-        settings = lambda: self.client.get("/api/feedback").json
-        self.assertEqual(settings(), {"recipient": None, "smtp": False})
-        secret = self.home / "password"
-        with patch.dict("os.environ", self.env, TITAN_SMTP_USER="app", TITAN_SMTP_PASSWORD_FILE=str(secret)):
-            self.assertEqual(settings(), {"recipient": "admin@example.org", "smtp": False})
-            secret.write_text("synthetic-secret\n")
-            self.assertEqual(settings(), {"recipient": "admin@example.org", "smtp": True})
-            self.assertTrue(self.post(notify=True).json["notified"])
-            self.ssl.return_value.login.assert_called_once_with("app", "synthetic-secret")
+    def test_configured_feedback_retries_then_records_success(self):
+        connection = self.connection.return_value
+        reply = connection.getresponse.return_value
+        with patch.dict("os.environ", self.settings):
+            self.assertEqual(self.client.get("/api/feedback").json, {"telegram": True})
+            record = self.post().json
+            self.assertEqual(record["notification"], "pending")
+            self.connection.assert_not_called()
+            path = next(self.home.rglob("*.json"))
+            reply.status = 429
+            feedback._deliver_pending()
+            self.assertEqual(json.loads(path.read_text())["telegram"], "pending")
+            reply.status = 200
+            reply.read.return_value = b'{"ok":true}'
+            feedback._deliver_pending()
+            self.assertEqual(json.loads(path.read_text())["telegram"], "sent")
+            self.assertEqual(stat.S_IMODE(path.stat().st_mode), 0o600)
+            feedback._deliver_pending()
+        self.connection.assert_called_with("api.telegram.org", timeout=10)
+        self.assertEqual(connection.request.call_count, 2)
+        method, route, body, _ = connection.request.call_args.args
+        self.assertEqual(method, "POST")
+        self.assertTrue(route.endswith("/sendMessage"))
+        payload = json.loads(body)
+        self.assertEqual(payload["chat_id"], self.settings["TITAN_TELEGRAM_CHAT_ID"])
+        self.assertIn(self.form["message"], payload["text"])
+        self.assertIn(record["id"], payload["text"])
+        self.assertNotIn("parse_mode", payload)
+        self.assertNotIn("document", payload)
 
-    def test_tls_and_errors(self):
-        with patch.dict("os.environ", self.env):
-            self.assertTrue(self.post(notify=True).json["notified"])
-            self.assertEqual(self.ssl.return_value.send_message.call_args.kwargs["to_addrs"],
-                             ["admin@example.org"])
-            with patch.dict("os.environ", TITAN_SMTP_PORT="587"):
-                self.smtp.return_value.starttls.side_effect = OSError("private")
-                result = self.post(notify=True)
-                self.assertEqual(result.json["notification"], "failed")
-                self.assertTrue(result.json["saved"])
-                self.smtp.return_value.send_message.assert_not_called()
+    def test_no_delivery_if_save_failed_or_secret_invalid(self):
+        with patch.dict("os.environ", self.settings):
             with patch("feedback._store", side_effect=OSError("private")):
-                self.assertEqual(self.post(notify=True).status_code, 500)
-            self.ssl.assert_called_once()
+                self.assertEqual(self.post().status_code, 500)
+            self.assertEqual(self.post().json["notification"], "pending")
+            Path(self.settings["TITAN_TELEGRAM_BOT_TOKEN_FILE"]).write_text("invalid")
+            feedback._deliver_pending()
+            self.connection.assert_not_called()
 
 
 if __name__ == "__main__":
