@@ -164,7 +164,7 @@ def investigate(gene, cell, context, model=None):
     gaps.append("Co-mention cannot establish cell-specific effects, treatment benefit or resistance. "
                 "Study design, contradictory results and applicability to the local sample require review.")
     mode = "Local model selection" if synthesis == "local" else "Automatic passage selection without a model"
-    if selected and synthesis == "local":
+    if selected:
         try:
             evidence = [dict(id=next(i+1 for i,s in enumerate(sources) if s["url"]==e["url"]),
                              text=e["quote"]) for e in selected]
@@ -183,6 +183,9 @@ def investigate(gene, cell, context, model=None):
                 if isinstance(note,str) and 12 <= len(note) <= 1200 and not re.search(r"https?://|[<>]",note):
                     notes.append(f"{_escape(note)} [{i}]({src['url']})")
             if notes:
+                if synthesis == "extractive":
+                    mode = "Automatic passage selection with local model interpretation"
+                    synthesis = "mixed"
                 sections.extend(["## Local interpretation (model-generated, verify against sources)", *notes])
             else:
                 gaps.append("No source-linked interpretation could be generated.")

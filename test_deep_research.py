@@ -73,3 +73,24 @@ class ResearchTests(unittest.TestCase):
         report = investigate("TEST1","T",{"source":"synthetic"})["report"]
         self.assertIn("This comparison is limited by sampling. [1](https://openalex.org/W1)",report)
         self.assertNotIn("Unknown source",report)
+
+    @patch.dict("os.environ", TITAN_LLM_URL="http://127.0.0.1:11434/v1")
+    @patch("local_text._post")
+    def test_local_structured_response(self, post):
+        from local_text import complete
+        post.return_value = {"done":True, "done_reason":"stop", "message":{"content":"[0,0,0]"}}
+        self.assertEqual(complete("Return JSON", "paper", "qwen3:4b"), "[0,0,0]")
+        self.assertFalse(post.call_args.args[2]["think"])
+        post.return_value["done_reason"] = "length"
+        with self.assertRaises(ValueError):
+            complete("Return JSON", "paper", "qwen3:4b")
+
+    @patch("deep_research.local_text.complete")
+    @patch("deep_research.literature._results")
+    def test_bad_rank_does_not_suppress_valid_interpretation(self, results, complete):
+        results.return_value = dict(items=[dict(title="Study", url="https://openalex.org/W1",
+            year=2025, pmid="", abstract="TEST1 was measured in T cells under these conditions.")])
+        complete.side_effect = ["[2,1,0]",'{"1":"Cell assignment remains uncertain."}']
+        result = investigate("TEST1", "T", {})
+        self.assertEqual(result["synthesis"], "mixed")
+        self.assertIn("Cell assignment remains uncertain.", result["report"])

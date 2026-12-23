@@ -30,6 +30,18 @@ def complete(instruction, text, model=None):
         raise ValueError
     if "qwen3" in model.lower():
         instruction += " /no_think"
+    if int(match[1]) == 11434 and "JSON" in instruction and model.lower().startswith(("qwen3:","gemma4:")):
+        # Ollama's native API exposes a hard thinking switch for structured research tasks.
+        schema = ({"type":"array","items":{"type":"integer","minimum":-1,"maximum":2},
+                   "minItems":3,"maxItems":3} if "JSON list" in instruction else
+                  {"type":"object","properties":{str(i):{"type":"string","maxLength":700}
+                   for i in range(1,4)},"required":["1"],"additionalProperties":False})
+        answer = _post(11434,"/api/chat",dict(model=model,think=False,stream=False,format=schema,
+                       options={"temperature":0.1,"num_predict":1200},
+                       messages=[dict(role="system",content=instruction),dict(role="user",content=text+"\n/no_think")]))
+        if not answer.get("done") or answer.get("done_reason") != "stop":
+            raise ValueError
+        return answer["message"]["content"].strip()
     output = _post(int(match[1]),"/v1/chat/completions",dict(
         model=model, temperature=0.1, max_tokens=4096, stream=False,
         messages=[dict(role="system",content=instruction),dict(role="user",content=text)]))
