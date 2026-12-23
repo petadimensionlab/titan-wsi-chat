@@ -54,6 +54,22 @@ class WorkflowTests(unittest.TestCase):
         })
         return f"/api/colab/{token}/notebook", f"/api/colab/{token}/run"
 
+    def test_video_colab_needs_local_origin_and_confirmation(self):
+        endpoint = "/api/slide/12345/export/mp4"
+        with patch.dict(self.viewer.BY_ID, {12345: {"key": "synthetic"}}):
+            payload = {"video_backend": "colab"}
+            self.assertEqual(self.client.post(endpoint, json=payload).status_code, 403)
+            self.assertEqual(self.client.post(endpoint, json=payload,
+                                              headers={"Origin": self.origin}).status_code, 400)
+            with patch.object(self.viewer, "metrics", return_value={}), patch(
+                "exports.render", return_value=b"mp4"
+            ) as render:
+                response = self.client.post(endpoint, json={**payload, "confirm_colab": True},
+                                            headers={"Origin": self.origin})
+            self.assertEqual(response.status_code, 200)
+            self.assertEqual(response.mimetype, "video/mp4")
+            self.assertEqual(render.call_args.kwargs, {"colab": True})
+
     def test_colab_prepare_and_download(self):
         download_url, _ = self.prepared_urls()
         response = self.client.get(download_url)

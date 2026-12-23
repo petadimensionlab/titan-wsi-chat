@@ -85,14 +85,14 @@ import '../style.css';
         <small>記録済みの指標と解析済みの候補数をまとめます。画像と会話は含みません。</small>
         <div id="exports" class="mt-2 flex flex-wrap gap-1">
           {['docx','xlsx','csv','pdf'].map(ext => <button data-format={ext} disabled>{ext.toUpperCase()}</button>)}
-          <button data-format="mp3" disabled>音声 MP3</button>
-          <button data-format="pptx" disabled>PPTX</button>
-          <button data-format="mp4" disabled>動画 MP4</button>
+          <button data-format="pptx" disabled>PPTX（DeckCraft用）</button>
+          <button data-format="mp4" disabled>ナレーション付き MP4</button>
+          <button data-format="mp4" id="colabVideo" data-video-backend="colab" disabled>Colab で動画を作成</button>
         </div>
         <details class="mt-2"><summary>Mac のアプリで開く</summary>
           <small>Downloads/TITAN に保存して起動します。対応アプリのインストールが必要です。</small>
           <div id="native" class="flex gap-1 flex-wrap">
-            {Object.entries({"Microsoft Word":"docx","WordCraft":"docx","Microsoft Excel":"xlsx","GridCraft":"xlsx","Microsoft PowerPoint":"pptx","PdfCraft":"pdf","Preview":"pdf"}).map(([name,ext]) =>
+            {Object.entries({"Microsoft Word":"docx","WordCraft":"docx","Microsoft Excel":"xlsx","GridCraft":"xlsx","DeckCraft":"pptx","PdfCraft":"pdf","Preview":"pdf"}).map(([name,ext]) =>
               <button disabled data-format={ext} data-app={name}>{name === "GridCraft" ? "GridCraft XLSX" : name}</button>)}
             <button disabled data-format="csv" data-app="GridCraft">GridCraft CSV</button>
           </div>

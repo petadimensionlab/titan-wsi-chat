@@ -48,7 +48,7 @@ npm run build
 - 「範囲を指定」で画像を囲み「選択範囲を解析」を押します。「CONCH 腫瘍を解析」は LUAD / LUSC パッチのうち最大 32 枚を座標順の等間隔区間から抽出します。上限は合計 4,194,304 px、手動矩形は一辺 4096 px まで。両軸の MPP が 0.1〜1.0 µm/px の画像に対応します。
 - H&E で固定の色・形状条件に合う 12〜80 µm² の小型濃染核候補を表示します。面積は背景込みです。境界をまたぐ核は除外します。**臨床精度は未検証です。免疫細胞の同定、浸潤の確定、診断には使えません。**
 - 「免疫知識」は [Immune Knowledge Graph](https://github.com/KChen-lab/immune-knowledgegraph.github.io) の data をローカル検索します。親階層から同名のチェックアウトを探します。別の場所では TITAN_KG_DIR に data の絶対パスを指定します。検索はオフライン、PMID を開くときだけ外部接続します。[マーカー CSV と研究設計](RESEARCH.md)を参照してください。
-- 「解析結果」で数値要約を DOCX、XLSX、CSV、PDF、MP3、編集可能な PPTX、ナレーション付き MP4 に保存できます。元画像、会話、症例名は出力しません。音声と動画には FFmpeg が必要です。macOS は say の Kyoko、それ以外はローカル Irodori（127.0.0.1 の 8088 番）を使用します。TITAN_TTS=irodori で切替可能です。動画で日本語フォントを自動検出できない場合は TITAN_FONT にフォントファイルの絶対パスを指定します。
+- 「解析結果」で数値要約を DOCX、XLSX、CSV、PDF、DeckCraft 用の編集可能な PPTX、ナレーション付き MP4 に保存できます。元画像、会話、症例名は含めません。
 
 ### ローカルモデル / Local models
 
@@ -105,7 +105,7 @@ Research viewer for existing TITAN results. Follow **Quick start** above and ope
 - Run Ollama locally and pull the desired model before disconnecting. The table lists approximate memory targets for quantized vision models. Default text and vision models are qwen3:4b and gemma4:e4b. Use the per-message attachment checkbox to send a selected crop up to 1024 px to the local vision model. Otherwise, only the question, up to six recent messages and selected metrics are sent. Avoid identifiers, disable cloud forwarding and use local weights. Offline lookup makes no model calls.
 - Draw a rectangle or screen estimated LUAD/LUSC patches. Up to 32 non-overlapping patches and 4,194,304 pixels are examined. Both axes require 0.1–1.0 µm/px. Fixed color and shape rules flag small dark nuclei. These candidates cannot determine lineage or prove infiltration. Density includes background. No clinical validation. Never use for diagnosis or treatment.
 - Set TITAN_KG_DIR to the local immune graph data directory for T, B and NK literature search. Optional aligned marker CSVs have columns x,y,source,markers with level-0 centroids, source GigaTIME, IHC or mIF and pipe-separated marker names. Virtual predictions and measurements are counted separately. GigaTIME inference is not bundled. See the RNA section below for expression analysis.
-- Under 解析結果, save a numeric summary as DOCX, XLSX, CSV, PDF, editable PPTX, MP3 or narrated MP4. Audio/video require FFmpeg and macOS Kyoko or a local Irodori server on port 8088. Set TITAN_FONT to a Japanese font for video if needed.
+- Under 解析結果, export summaries as DOCX, XLSX, CSV, PDF, editable PPTX for DeckCraft, or narrated MP4.
 - For native, local Open WebUI, set a private random TITAN_WEBUI_KEY before startup. Add an OpenAI connection at http://127.0.0.1:8700/v1 using that key. Pick the model ID displayed under 解析結果. Refresh after restarting. All key holders can query all slides' stored metrics. Disable external services and review chat retention. Docker localhost is separate. The adapter is off by default and disabled in Cloudflare mode.
 - Use [Cloudflare Tunnel and Access](CLOUDFLARE.md) only for authorized network access. Offline use requires no tunnel. Test with `.venv/bin/python -m unittest`. Rebuild after front-end edits with `npm run build`.
 
@@ -140,9 +140,17 @@ export TITAN_CELLGEMMA_DIR="$HOME/models/cellgemma-e4b"
 
 ### macOS で開く / Open on macOS
 
-「Mac のアプリで開く」から WordCraft（DOCX）、GridCraft（XLSX / CSV）を選べます。ローカル環境専用です。保存先は ~/Downloads/TITAN です。
+「Mac のアプリで開く」から WordCraft（DOCX）、GridCraft（XLSX / CSV）、DeckCraft（PPTX）を選べます。ローカル環境専用です。保存先は ~/Downloads/TITAN です。
 
-Use **Mac のアプリで開く** to save reports under ~/Downloads/TITAN and open DOCX in WordCraft or XLSX / CSV in GridCraft. Install the apps first. This option is local only.
+Use **Mac のアプリで開く** to save reports under ~/Downloads/TITAN and open DOCX in WordCraft XLSX / CSV in GridCraft, or PPTX in DeckCraft. Install the apps first. This option is local only.
+
+### 動画 / Video
+
+ナレーションは [Irodori TTS Server](https://github.com/Aratako/Irodori-TTS-Server) が生成します。OS に合うバックエンドを導入し、同じホストで `--host 127.0.0.1 --port 8088` を指定して起動します。日本語フォントが自動検出されなければ `TITAN_FONT` に指定します。「ナレーション付き MP4」はローカルの FFmpeg で作成します。
+
+「Colab で動画を作成」はローカル画面でのみ選べます。ログイン済みの Google Colab CLI を使い、確認後にレポートの文字を描いた画像と Irodori のナレーションを送ります。Colab CPU で MP4 を生成し、取得後にランタイムを停止します。この操作に GPU は不要です。出力素材に含まれる解析指標の送信可否を確認してください。
+
+Run Irodori TTS on the same host at `127.0.0.1:8088`. Use `TITAN_FONT` to set a Japanese font if needed. The normal MP4 button encodes locally with FFmpeg. The Colab button requires a local viewer and an authenticated `colab` CLI. After confirmation, it sends the rendered summary and narration to a Colab CPU runtime and stops the runtime after returning the MP4.
 
 ### Colab
 

@@ -38,6 +38,7 @@ async function init() {
     }
     $('lookupButton').disabled = true;
     $('preset').parentElement.hidden = $('model').hidden = true;
+    $('colabVideo').hidden = true;
     $('native').closest('details').hidden = $('caption').parentElement.hidden = true;
     document.querySelectorAll('a[href="/rna"], #research, [data-format="zip"], #art + small, #lookup, #lookup + small, #knowledge h2')
       .forEach(el => el.hidden = true);
@@ -747,9 +748,12 @@ $('lookup').onsubmit = async event => {
   }
 };
 
-async function saveSummary(format,open_in) {
+async function saveSummary(format,open_in,video_backend) {
   const slide = current;
   if (!slide || busy || drawing) return;
+  const confirm_colab = video_backend === 'colab' &&
+    window.confirm('要約の文字を描いた画像と Irodori のナレーションを Google Colab に送ります。利用枠を消費する場合があります。実行しますか？');
+  if (video_backend === 'colab' && !confirm_colab) return;
   busy = true;
   controls();
   const status = $('exportStatus');
@@ -757,7 +761,7 @@ async function saveSummary(format,open_in) {
   try {
     const response = await fetch('/api/slide/'+slide.id+'/export/'+format,{
       method:'POST', headers:{'Content-Type':'application/json'},
-      body:JSON.stringify({analysis_id:analysis?.analysis_id,caption:$('caption').checked,open_in})
+      body:JSON.stringify({analysis_id:analysis?.analysis_id,caption:$('caption').checked,open_in,video_backend,confirm_colab})
     });
     if (response.ok) window.titanLog?.('export',{slide:slide.id,format});
     if (response.ok && open_in) {
@@ -785,5 +789,5 @@ async function saveSummary(format,open_in) {
     if (slide === current) { busy = false; controls(); }
   }
 }
-for (const button of document.querySelectorAll('#exports button, #art button, #native button')) button.onclick = () => saveSummary(button.dataset.format,button.dataset.app);
+for (const button of document.querySelectorAll('#exports button, #art button, #native button')) button.onclick = () => saveSummary(button.dataset.format,button.dataset.app,button.dataset.videoBackend);
 init().catch(err => { $('viewerPlaceholder').textContent = err.message; });

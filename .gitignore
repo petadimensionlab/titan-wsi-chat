@@ -81,3 +81,5 @@
 !/public/static/session-log.js
 !/public/static/session-log.css
 !/public/static/feedback.js
+
+!/test_video_export.py

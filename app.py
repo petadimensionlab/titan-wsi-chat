@@ -494,7 +494,7 @@ def api_research():
 
 
 NATIVE = {"docx":["Microsoft Word","WordCraft"],"xlsx":["Microsoft Excel","GridCraft"],
-          "csv":["Microsoft Excel","GridCraft"],"pptx":["Microsoft PowerPoint"],"pdf":["PdfCraft","Preview"]}
+          "csv":["Microsoft Excel","GridCraft"],"pptx":["DeckCraft"],"pdf":["PdfCraft","Preview"]}
 
 
 def open_native(kind, output, target):
@@ -535,6 +535,12 @@ def research(sid, kind=None):
     data = request.get_json(silent=True)
     if not isinstance(data, dict):
         return jsonify(error="JSON object required"), 400
+    use_colab = data.get("video_backend") == "colab"
+    if use_colab and (access.host or kind != "mp4"
+                      or request.origin != request.host_url.rstrip("/")):
+        return jsonify(error="Colab 動画はローカル画面から実行してください。"), 403
+    if use_colab and data.get("confirm_colab") is not True:
+        return jsonify(error="Colab への送信を確認してください。"), 400
     try:
         if access.host:
             if (kind == "zip" or data.get("caption") or data.get("open_in")
@@ -558,7 +564,8 @@ def research(sid, kind=None):
                                 headers={"Content-Disposition": f'attachment; filename="abstract.{kind}"'})
             if kind:
                 exporter = office_export if kind in office_export.FORMATS else exports
-                output = exporter.render(kind, {**rec, **metrics(rec)}, result, is_synthetic)
+                options = {"colab": True} if use_colab else {}
+                output = exporter.render(kind, {**rec, **metrics(rec)}, result, is_synthetic, **options)
                 if data.get("open_in"):
                     return open_native(kind, output, data["open_in"])
                 return Response(output, mimetype=exporter.FORMATS[kind], headers={

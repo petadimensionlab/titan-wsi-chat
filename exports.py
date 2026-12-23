@@ -1,12 +1,15 @@
 """Generate private per-request reports from allowlisted measurements."""
 import http.client
 import json
+import inspect
 import os
 import shutil
 import subprocess
 import tempfile
 import threading
 from pathlib import Path
+from uuid import uuid4
+from zipfile import ZipFile
 
 from PIL import Image, ImageDraw, ImageFont
 from pptx import Presentation
@@ -16,7 +19,7 @@ from pptx.util import Inches, Pt
 from chat_local import _context
 
 LIMIT = threading.BoundedSemaphore(2)
-FORMATS = {"mp3":"audio/mpeg", "mp4":"video/mp4",
+FORMATS = {"mp4":"video/mp4",
            "pptx":"application/vnd.openxmlformats-officedocument.presentationml.presentation"}
 
 
@@ -100,9 +103,6 @@ def run(*args):
 
 
 def speak(text, path):
-    if os.getenv("TITAN_TTS", "say" if shutil.which("say") else "irodori") == "say":
-        run("say", "-v", "Kyoko", "-o", path, text)
-        return
     conn = http.client.HTTPConnection("127.0.0.1", 8088, timeout=90)
     try:
         body = json.dumps(dict(model="irodori-tts", input=text, voice="none", response_format="wav",
@@ -112,45 +112,92 @@ def speak(text, path):
         if res.status != 200:
             raise ValueError("Irodori の音声生成に失敗しました。")
         path.write_bytes(res.read(32*1024*1024))
+    except (OSError, http.client.HTTPException) as exc:
+        raise ValueError("Irodori TTS を 127.0.0.1:8088 で起動してください。") from exc
     finally:
         conn.close()
 
 
-def media(pages, path, demo):
+def render_frames(pages, work, demo):
     font = os.getenv("TITAN_FONT") or next((p for p in (
         "/System/Library/Fonts/ヒラギノ角ゴシック W3.ttc",
-        "/usr/share/fonts/opentype/noto/NotoSansCJK-Regular.ttc") if Path(p).exists()), None)
-    video = path.suffix == ".mp4"
-    if video and not font:
+        "/usr/share/fonts/opentype/noto/NotoSansCJK-Regular.ttc",
+        "C:/Windows/Fonts/YuGothM.ttc") if Path(p).exists()), None)
+    if not font:
         raise ValueError("日本語フォントのパスを TITAN_FONT で指定してください。")
-    ffmpeg = ["ffmpeg", "-nostdin", "-loglevel", "error", "-y"]
-    parts = []
     for i, (title, lines) in enumerate(pages, 1):
-        audio = path.parent / f"{i}.aiff"
-        part = path.parent / f"{i}{path.suffix}"
         prefix = "合成デモです。" if demo and i == 1 else ""
         text = prefix + title + "。" + "。".join(lines).replace("。。","。")
-        speak(text.replace("個 / mm²", "個、毎平方ミリメートル").replace("mm²","平方ミリメートル"), audio)
-        if video:
-            frame = Image.new("RGB", (1280,720), "#F5FAFA")
-            draw = ImageDraw.Draw(frame)
-            draw.rectangle((0,0,16,720), fill="#08746C")
-            for x,y,size,color,line in layout(title, lines, i, len(pages), demo):
-                draw.text((x,y), line, font=ImageFont.truetype(font,size), fill="#"+color)
-            png = path.parent / f"{i}.png"
-            frame.save(png)
-            run(*ffmpeg, "-loop","1","-framerate","10","-i",png,"-i",audio,
-                "-c:v","libx264","-preset","veryfast","-tune","zerolatency","-pix_fmt","yuv420p",
-                "-ar","44100","-ac","1","-c:a","aac","-shortest",part)
-        else:
-            run(*ffmpeg,"-i",audio,"-ac","1","-ar","44100","-b:a","96k",part)
+        speak(text.replace("個 / mm²", "個、毎平方ミリメートル").replace("mm²","平方ミリメートル"),
+              work / f"{i}.wav")
+        frame = Image.new("RGB", (1280,720), "#F5FAFA")
+        draw = ImageDraw.Draw(frame)
+        draw.rectangle((0,0,16,720), fill="#08746C")
+        for x,y,size,color,line in layout(title, lines, i, len(pages), demo):
+            draw.text((x,y), line, font=ImageFont.truetype(font,size), fill="#"+color)
+        frame.save(work / f"{i}.png")
+
+
+def encode_video(path, count):
+    ffmpeg = ["ffmpeg", "-nostdin", "-loglevel", "error", "-y"]
+    parts = []
+    for i in range(1, count + 1):
+        part = path.parent / f"part-{i}.mp4"
+        run(*ffmpeg, "-loop","1","-framerate","10","-i",path.parent / f"{i}.png",
+            "-i",path.parent / f"{i}.wav", "-c:v","libx264","-preset","veryfast",
+            "-pix_fmt","yuv420p","-ar","44100","-ac","1","-c:a","aac","-shortest",part)
         parts.append(f"file '{part.name}'\n")
     listing = path.parent / "list.txt"
-    listing.write_text("".join(parts))
-    run(*ffmpeg,"-f","concat","-i",listing,"-c","copy",path)
+    listing.write_text("".join(parts), encoding="utf-8")
+    run(*ffmpeg,"-f","concat","-i",listing,"-c","copy","-movflags","+faststart",path)
 
 
-def render(kind, rec, analysis, demo):
+def colab_video(path, count):
+    cli = shutil.which("colab")
+    if not cli:
+        raise ValueError("google-colab-cli が見つかりません。")
+    session = "titan-video-" + uuid4().hex
+    bundle = path.parent / "video-input.zip"
+    script = path.parent / "encode.py"
+    remote_bundle = session + ".zip"
+    remote_output = session + ".mp4"
+    files = [f"{i}.{ext}" for i in range(1, count+1) for ext in ("png", "wav")]
+    with ZipFile(bundle, "w") as archive:
+        for name in files:
+            archive.write(path.parent / name, name)
+    script.write_text(
+        "import subprocess, tempfile, shutil\nfrom pathlib import Path\nfrom zipfile import ZipFile\n"
+        + inspect.getsource(run) + "\n" + inspect.getsource(encode_video)
+        + f"\nwith tempfile.TemporaryDirectory() as folder, ZipFile({remote_bundle!r}) as archive:\n"
+          f"    work = Path(folder)\n    archive.extractall(work, {files!r})\n"
+          f"    encode_video(work / 'report.mp4', {count})\n"
+          f"    shutil.copyfile(work / 'report.mp4', {remote_output!r})\n",
+        encoding="utf-8")
+    if bundle.stat().st_size > 32 * 1024 * 1024:
+        raise ValueError("Colab に送信する動画素材が 32 MB を超えています。")
+
+    def call(*args, timeout=120):
+        subprocess.run([cli, *args, "-s", session], cwd=path.parent, stdin=subprocess.DEVNULL,
+                       capture_output=True, check=True, timeout=timeout)
+
+    try:
+        call("new")
+        call("upload", str(bundle), remote_bundle)
+        call("exec", "--file", str(script), "--timeout", "180", timeout=210)
+        call("download", remote_output, str(path))
+        with path.open("rb") as video:
+            if video.read(8)[4:] != b"ftyp":
+                raise ValueError("Colab から MP4 を取得できませんでした。")
+    except (OSError, subprocess.SubprocessError) as exc:
+        raise ValueError("Colab での動画作成に失敗しました。CLI のログインと利用枠を確認してください。") from exc
+    finally:
+        try:
+            call("stop", timeout=45)
+        except (OSError, subprocess.SubprocessError) as exc:
+            raise ValueError(f"Colab の停止を確認できません。セッション名は {session} です。") from exc
+
+
+def render(kind, rec, analysis, demo, *, colab=False):
     if kind not in FORMATS:
         raise ValueError("ファイル形式を確認してください。")
     if not LIMIT.acquire(blocking=False):
@@ -159,9 +206,13 @@ def render(kind, rec, analysis, demo):
         with tempfile.TemporaryDirectory() as work:
             path = Path(work) / ("report." + kind)
             pages = list(scenes(rec, analysis))
-            (presentation if kind == "pptx" else media)(pages, path, demo)
+            if kind == "pptx":
+                presentation(pages, path, demo)
+            else:
+                render_frames(pages, path.parent, demo)
+                (colab_video if colab else encode_video)(path, len(pages))
             return path.read_bytes()
     except (OSError, subprocess.SubprocessError, http.client.HTTPException):
-        raise ValueError("FFmpeg、音声エンジン、日本語フォントの設定を確認してください。") from None
+        raise ValueError("FFmpeg、Irodori TTS、日本語フォントの設定を確認してください。") from None
     finally:
         LIMIT.release()
