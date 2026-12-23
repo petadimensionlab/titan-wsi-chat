@@ -133,7 +133,7 @@ def main():
                 parser.error("Run prepare_pannuke.py first")
         command.append("--pannuke")
     for key in ("TITAN_ACCESS_EMAILS_FILE", "TITAN_TELEGRAM_BOT_TOKEN_FILE",
-                "TITAN_TELEGRAM_CHAT_ID"):
+                "TITAN_TELEGRAM_CHAT_ID", "TITAN_TELEGRAM_HERMES_ENV_FILE"):
         if os.getenv(key):
             env[key] = os.environ[key]
     if args.action == "lock":

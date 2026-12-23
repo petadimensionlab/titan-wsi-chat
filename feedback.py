@@ -51,17 +51,25 @@ def _store(record):
 
 def _telegram_settings():
     secret = os.getenv("TITAN_TELEGRAM_BOT_TOKEN_FILE")
+    hermes_env = os.getenv("TITAN_TELEGRAM_HERMES_ENV_FILE")
     chat = os.getenv("TITAN_TELEGRAM_CHAT_ID", "")
-    if secret and re.fullmatch(r"-?[1-9][0-9]{0,18}", chat):
-        return Path(secret).expanduser(), chat
+    if (secret or hermes_env) and re.fullmatch(r"-?[1-9][0-9]{0,18}", chat):
+        return Path(secret or hermes_env).expanduser(), chat, not secret
     return None
 
 
 def _send_telegram(settings, record):
-    secret, chat = settings
+    secret, chat, from_hermes = settings
     connection = None
     try:
         token = secret.read_text(encoding="utf-8").strip()
+        if from_hermes:
+            values = re.findall(r"(?m)^[ \t]*(?:export[ \t]+)?TELEGRAM_BOT_TOKEN[ \t]*=([^\r\n]*)$", token)
+            if len(values) != 1:
+                return False
+            token = values[0].strip()
+            if len(token) >= 2 and token[0] in ("'", '"') and token[-1] == token[0]:
+                token = token[1:-1]
         if not re.fullmatch(r"[0-9]{4,20}:[A-Za-z0-9_-]{20,100}", token):
             return False
         message = (f"TITAN Viewer 改善リクエスト\n受付番号 {record['id']}\n"
@@ -165,5 +173,5 @@ def install(app, access):
         try:
             _store(record)
         except OSError:
-            return jsonify(error="保存できませんでした。管理者にご連絡ください。"), 500
+            return jsonify(error="リクエストを受け付けられませんでした。管理者にご連絡ください。"), 500
         return jsonify(saved=True, id=record["id"], notification=status), 201

@@ -94,6 +94,20 @@ class FeedbackTests(unittest.TestCase):
         self.assertNotIn("parse_mode", payload)
         self.assertNotIn("document", payload)
 
+    def test_hermes_env_uses_named_token_only(self):
+        env_file = self.home / ".env"
+        env_file.write_text('ANOTHER_SECRET=private\nTELEGRAM_BOT_TOKEN="123456:' + "b" * 32 + '"\n')
+        reply = self.connection.return_value.getresponse.return_value
+        reply.status = 200
+        reply.read.return_value = b'{"ok":true}'
+        with patch.dict("os.environ", TITAN_TELEGRAM_HERMES_ENV_FILE=str(env_file),
+                        TITAN_TELEGRAM_CHAT_ID=self.settings["TITAN_TELEGRAM_CHAT_ID"]):
+            self.assertEqual(self.post().json["notification"], "pending")
+            feedback._deliver_pending()
+        request = self.connection.return_value.request.call_args.args
+        self.assertEqual(request[1], "/bot123456:" + "b" * 32 + "/sendMessage")
+        self.assertNotIn(b"ANOTHER_SECRET", request[2])
+
     def test_no_delivery_if_save_failed_or_secret_invalid(self):
         with patch.dict("os.environ", self.settings):
             with patch("feedback._store", side_effect=OSError("private")):

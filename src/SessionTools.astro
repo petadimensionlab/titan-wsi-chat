@@ -7,7 +7,7 @@
     <h2 id="feedbackTitle">改善リクエスト</h2>
     <button type="button" id="feedbackClose" aria-label="閉じる">閉じる</button>
   </div>
-  <p>分類と本文をこのサーバーに保存します。通知が設定されている場合は、入力内容と受付番号を管理者のTelegramに送ります。画像、解析ログ、会話は添付しません。患者名や検体番号などの機密情報は入力しないでください。</p>
+  <p>改善の提案や不具合を管理者に送信できます。Telegram通知が有効な場合は、分類・本文・受付番号を通知します。画像、解析ログ、会話は添付しません。患者名や検体番号などの機密情報は入力しないでください。</p>
   <form id="feedbackForm">
     <label>分類
       <select id="feedbackCategory">
@@ -20,7 +20,7 @@
       <textarea required id="feedbackText" maxlength="2000" rows="6" placeholder="どの画面で、何ができると便利ですか？"></textarea>
     </label>
     <p id="feedbackHint"></p>
-    <button type="submit" id="feedbackSave">サーバーに保存</button>
+    <button type="submit" id="feedbackSend">送信</button>
   </form>
   <p id="feedbackResult" role="status"></p>
 </dialog>
@@ -39,7 +39,7 @@
   #feedbackDialog [hidden] {display:none!important}
   #feedbackDialog select,#feedbackDialog textarea {display:block;box-sizing:border-box;width:100%;margin:4px 0;padding:9px;border:1px solid #b4cad0;border-radius:6px;font:14px/1.5 system-ui;resize:vertical}
   #feedbackDialog button {border-radius:7px;padding:8px 14px;cursor:pointer}
-  #feedbackDialog #feedbackSave {background:#006f66;color:white}
+  #feedbackDialog #feedbackSend {background:#006f66;color:white}
   #feedbackDialog #feedbackClose {background:#eef4f6;color:#17384a}
   @media(max-width:1050px) {header:has(#sessionTools){flex-wrap:wrap;height:auto;padding-block:8px;gap:6px} header:has(#sessionTools) h1 span {display:none}}
 </style>
