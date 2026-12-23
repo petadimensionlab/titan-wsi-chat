@@ -63,3 +63,13 @@ class ResearchTests(unittest.TestCase):
         results.side_effect = ValueError
         with self.assertRaises(ValueError):
             investigate("TEST1", "NK", {})
+
+    @patch("deep_research.local_text.complete")
+    @patch("deep_research.literature._results")
+    def test_interpretation_uses_known_sources(self, results, complete):
+        results.return_value = dict(items=[dict(title="Study", url="https://openalex.org/W1",
+            year=2025, pmid="", abstract="TEST1 was measured in T cells under these conditions.")])
+        complete.side_effect = ["[0,0,0]",'{"1":"This comparison is limited by sampling.","99":"Unknown source."}']
+        report = investigate("TEST1","T",{"source":"synthetic"})["report"]
+        self.assertIn("This comparison is limited by sampling. [1](https://openalex.org/W1)",report)
+        self.assertNotIn("Unknown source",report)
