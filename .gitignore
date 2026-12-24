@@ -96,3 +96,5 @@
 
 !/compose.telegram.yaml
 !/compose.mac.yaml
+
+!/run_lungcancer.sh

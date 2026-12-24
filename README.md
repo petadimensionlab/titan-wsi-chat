@@ -76,6 +76,15 @@ TITAN_ROOT=/absolute/path/to/private-root ./run_viewer.sh
 
 TITAN_ROOT は既定でリポジトリの親です。リポジトリ外の専用フォルダを推奨します。データを更新したら再起動します。Use a dedicated private root outside Git. Restart after changing files.
 
+研究フォルダの TITAN 結果はブラウザでアップロードせず、読み取り専用でそのまま解析できます。The TITAN results in the research folder load read-only without browser uploads.
+
+```sh
+./run_lungcancer.sh            # TITAN_ROOT=~/workspace/research/AIMedGroup3/LungCancer_WSI
+LUNG_CANCER_WSI_ROOT=/other ./run_lungcancer.sh
+```
+
+Docker 版は `TITAN_DATA_DIR=/absolute/path/to/research-root docker compose -f compose.yaml -f compose.mac.yaml -f compose.data.yaml up -d` で同じフォルダを `/data:ro` にマウントします。
+
 | Relative path | 内容 / Meaning |
 |---|---|
 | data/ | OpenSlide 対応 NDPI, SVS, TIFF / supported slides |
