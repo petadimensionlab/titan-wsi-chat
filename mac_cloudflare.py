@@ -105,6 +105,7 @@ def main():
     engine.add_argument("--strata", metavar="MODEL")
     engine.add_argument("--ollama", metavar="MODEL")
     parser.add_argument("--pannuke", action="store_true", help="Include verified public lung tiles")
+    parser.add_argument("--data", metavar="ROOT", help="Serve this research root behind Access instead of the demo")
     parser.add_argument("--team")
     parser.add_argument("--aud")
     parser.add_argument("--tunnel")
@@ -125,7 +126,15 @@ def main():
         stop("strata")
         return
     env = dict(TITAN_PUBLIC_HOST=args.host, TITAN_PORT=str(PORT), PYTHONUNBUFFERED="1")
-    command = [str(ROOT / ".venv/bin/python"), str(ROOT / "app.py"), "--demo"]
+    command = [str(ROOT / ".venv/bin/python"), str(ROOT / "app.py")]
+    if args.data:
+        data_root = Path(args.data).expanduser().resolve()
+        if not (data_root / "results").is_dir():
+            parser.error("--data root must contain a results/ directory")
+        env.update(TITAN_ROOT=str(data_root), TITAN_PUBLIC_DATA="1",
+                   TITAN_CACHE=str(STATE / "origin-cache"))
+    else:
+        command.append("--demo")
     if args.pannuke:
         import reference_samples, tempfile
         with tempfile.TemporaryDirectory() as tmp:

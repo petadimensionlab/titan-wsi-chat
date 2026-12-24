@@ -36,6 +36,9 @@ cloudflared tunnel route dns titan-viewer viewer.example.org
 cloudflared tunnel --config ~/.cloudflared/titan.yml run titan-viewer
 ```
 
+研究フォルダの TITAN 結果を Access 経由で公開する場合、`--demo` の代わりに `--data /absolute/path/to/research-root` を付けます。アプリ側は `TITAN_PUBLIC_DATA=1` の時だけ Access 検証下でローカル cohort を読みます。Access の Allow 対象とメール許可リスト（`TITAN_ACCESS_EMAILS_FILE`）を先に確認してください。
+To serve research results behind Access, pass `--data /absolute/path/to/research-root` instead of `--demo`. The app loads local cohorts in public mode only with `TITAN_PUBLIC_DATA=1` and Access verification. Confirm the Access allow list and `TITAN_ACCESS_EMAILS_FILE` first.
+
 ローカルに戻すにはトンネルとサーバーを停止し、環境変数を解除して再起動します。To return to local mode stop both processes, unset all three variables and restart.
 
 ## Mac のログイン時に起動 / Start at macOS login

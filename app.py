@@ -69,8 +69,9 @@ if public_model() and os.getenv("TITAN_LLM_KEY_FILE"):
     if not os.environ["TITAN_LLM_KEY"]:
         raise RuntimeError("Empty local LLM key")
 
-if access.host and not DEMO:
-    raise RuntimeError("Cloudflare mode requires --demo. Refusing to discover local slides.")
+if access.host and not DEMO and os.getenv("TITAN_PUBLIC_DATA") != "1":
+    raise RuntimeError("Cloudflare mode requires --demo or TITAN_PUBLIC_DATA=1 with Access. "
+                       "Refusing to discover local slides.")
 REFERENCES = {}
 if DEMO:
     from demo import generate
