@@ -112,8 +112,8 @@ def main():
             out = np.empty(len(coords), dtype=np.uint8)
             for start in range(0, len(coords), BATCH):
                 box = coords[start:start + BATCH]
-                tiles = [preprocess(Image.open(slide.read_region((int(x), int(y)), 0,
-                             (PATCH, PATCH))).convert("RGB"))
+                tiles = [preprocess(slide.read_region((int(x), int(y)), 0,
+                             (PATCH, PATCH)).convert("RGB"))
                          for x, y in box]
                 batch = torch.stack(tiles).to(device)
                 with torch.no_grad():
