@@ -1,5 +1,6 @@
 """Set up the local, isolated demo origin on macOS. Never creates DNS or Access policies."""
 import argparse
+import json
 import os
 import plistlib
 import re
@@ -61,12 +62,12 @@ def stop(name):
     (AGENTS / (label + ".plist")).unlink(missing_ok=True)
 
 
-def start(name, command, env):
+def start(name, command, env, *, workdir=ROOT):
     label = BASE + "." + name
     path = AGENTS / (label + ".plist")
     log = str(STATE / (label + ".log"))
     job = dict(Label=label, ProgramArguments=command, RunAtLoad=True, KeepAlive=True,
-               WorkingDirectory=str(ROOT), EnvironmentVariables=env, ThrottleInterval=30,
+               WorkingDirectory=str(workdir), EnvironmentVariables=env, ThrottleInterval=30,
                StandardErrorPath=log, StandardOutPath=log, Umask=0o077)
     with path.open("xb") as out:
         plistlib.dump(job, out)
@@ -79,6 +80,32 @@ def start(name, command, env):
             break
         time.sleep(1)
     raise RuntimeError(job_start.stderr.decode(errors="replace"))
+
+
+def irodori_ready():
+    client = urllib.request.build_opener(urllib.request.ProxyHandler({}))
+    try:
+        with client.open("http://127.0.0.1:8088/health", timeout=2) as response:
+            status = json.load(response)
+            return status.get("status") == "ok" and status.get("model", {}).get("id") == "irodori-tts"
+    except (OSError, ValueError, AttributeError):
+        return False
+
+
+def start_irodori(source):
+    if irodori_ready():
+        return
+    stop("irodori")
+    start("irodori", [str(source / ".venv/bin/python"), "-m", "irodori_openai_tts",
+                      "--host", "127.0.0.1", "--port", "8088"],
+          {"IRODORI_PRELOAD": "false", "IRODORI_ALLOW_NO_REF_VOICE": "true",
+           "IRODORI_MODEL_NAME": "irodori-tts"}, workdir=source)
+    for _ in range(15):
+        if irodori_ready():
+            return
+        time.sleep(1)
+    stop("irodori")
+    raise RuntimeError("Irodori did not start on 127.0.0.1:8088. Check ~/.cloudflared/org.titanviewer.pathology.irodori.log.")
 
 
 def verify_origin():
@@ -99,7 +126,7 @@ def verify_origin():
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("action", choices=["lock", "connect", "stop", "serve-strata"])
+    parser.add_argument("action", choices=["lock", "connect", "stop", "serve-strata", "start-irodori"])
     parser.add_argument("--host")
     engine = parser.add_mutually_exclusive_group()
     engine.add_argument("--strata", metavar="MODEL")
@@ -109,14 +136,22 @@ def main():
     parser.add_argument("--team")
     parser.add_argument("--aud")
     parser.add_argument("--tunnel")
+    parser.add_argument("--irodori-dir", type=Path, metavar="ROOT", help="Irodori TTS checkout with a working .venv")
     args = parser.parse_args()
     if sys.platform != "darwin":
         parser.error("macOS only")
     if args.action == "serve-strata":
         serve_strata(args.strata)
         return
-    if args.action != "stop" and not re.fullmatch(r"[a-z0-9-]+(?:\.[a-z0-9-]+)+", args.host or ""):
+    if args.action in ("lock", "connect") and not re.fullmatch(r"[a-z0-9-]+(?:\.[a-z0-9-]+)+", args.host or ""):
         parser.error("Provide the exact DNS hostname")
+    if args.action == "start-irodori" and not args.irodori_dir:
+        parser.error("Provide --irodori-dir")
+    if args.irodori_dir and args.action not in ("start-irodori", "connect"):
+        parser.error("--irodori-dir is available with start-irodori or connect")
+    source = args.irodori_dir.expanduser().resolve() if args.irodori_dir else None
+    if source and not os.access(source / ".venv/bin/python", os.X_OK):
+        parser.error("Install Irodori's Python dependencies in --irodori-dir/.venv first")
     os.umask(0o077)
     AGENTS.mkdir(parents=True, exist_ok=True)
     STATE.mkdir(mode=0o700, exist_ok=True)
@@ -124,8 +159,14 @@ def main():
         stop("tunnel")
         stop("origin")
         stop("strata")
+        stop("irodori")
         return
-    env = dict(TITAN_PUBLIC_HOST=args.host, TITAN_PORT=str(PORT), PYTHONUNBUFFERED="1")
+    if args.action == "start-irodori":
+        start_irodori(source)
+        print("Irodori is ready on 127.0.0.1:8088")
+        return
+    env = dict(TITAN_PUBLIC_HOST=args.host, TITAN_PORT=str(PORT), PYTHONUNBUFFERED="1",
+               PATH="/opt/homebrew/bin:/usr/local/bin:/usr/bin:/bin:/usr/sbin:/sbin")
     command = [str(ROOT / ".venv/bin/python"), str(ROOT / "app.py")]
     if args.data:
         data_root = Path(args.data).expanduser().resolve()
@@ -177,6 +218,8 @@ def main():
         subprocess.run([ollama, "show", args.ollama], check=True, stdout=subprocess.DEVNULL)
         env.update(TITAN_PUBLIC_CHAT="ollama", TITAN_LLM_MODEL=args.ollama,
                    TITAN_LLM_URL="http://127.0.0.1:11434/v1")
+    if source:
+        start_irodori(source)
     stop("tunnel")
     stop("origin")
     stop("strata")

@@ -1,4 +1,10 @@
 services:
+  viewer:
+    environment:
+      TITAN_TTS_HOST: irodori
+  viewer-public:
+    environment:
+      TITAN_TTS_HOST: irodori
   irodori:
     build:
       context: ${IRODORI_SOURCE:-../Irodori-TTS-Server}

@@ -1,8 +1,8 @@
 # Cloudflare Network, Tunnel & Access
 
-**日本語**　公開モードは合成デモと、明示的に追加した検証済み PanNuke サンプルだけを扱います。起動時に --demo がなければ停止します。Cloudflare 経由では画像タイル、質問、応答がネットワークを通ります。オフライン用途ではトンネルを起動しないでください。許可した利用者全員がそのプロセスの全データとレポートにアクセスできます。患者データを使う前に所属機関の規程、契約、権限、保存・ログ設定を確認し、認可済みのデータだけを隔離してください。
+**日本語**　公開モードのデモは合成データと、明示的に追加した検証済み PanNuke サンプルを扱います。研究フォルダを使う場合は Access 検証と `TITAN_PUBLIC_DATA=1` が必要です。Cloudflare 経由では画像タイル、質問、応答がネットワークを通ります。オフライン用途ではトンネルを起動しないでください。許可した利用者全員がそのプロセスの全データとレポートにアクセスできます。患者データを使う前に所属機関の規程、契約、権限、保存・ログ設定を確認し、認可済みのデータだけを隔離してください。
 
-**English**　The public origin requires --demo and refuses to load local cohorts. Traffic including tiles and chat traverses Cloudflare. All allowed users can access the entire dataset and reports served by this process. Check institutional approval, data processing terms, logging and retention before considering any real data. Use an isolated data root. For offline work, leave the tunnel off.
+**English**　The public origin requires either `--demo` or an explicitly enabled research data root with `TITAN_PUBLIC_DATA=1` and Access verification. Traffic including tiles and chat traverses Cloudflare. All allowed users can access the entire dataset and reports served by this process. Check institutional approval, data processing terms, logging and retention before considering any real data. Use an isolated data root. For offline work, leave the tunnel off.
 
 1. Cloudflare 管理のドメインと cloudflared を用意し、Zero Trust → Access で Self-hosted アプリを先に作成。ホスト全体を保護し、指定したメールまたはグループのみ Allow、IdP で MFA を要求。Bypass や Everyone は使わない。Cache Rules でこのホストのキャッシュを常にバイパス。
    Create a [self-hosted Access application](https://developers.cloudflare.com/cloudflare-one/access-controls/applications/http-apps/self-hosted-public-app/) covering the entire hostname before routing. Allow only named identities with MFA at the IdP. No bypass. Disable caching for the host.
@@ -45,13 +45,15 @@ To serve research results behind Access, pass `--data /absolute/path/to/research
 
 ビルド済みのアプリと .venv、cloudflared が必要です。上記の手動起動の代わりに、手順1と2で準備した Access アプリと名前付き Tunnel を使用します。DNS は手順4の route dns で設定します。下のホスト、チーム、AUD、UUID は実値に置き換えてください。ホスト全体の Access 保護とキャッシュ除外を先に設定してください。許可ポリシーがない場合、ログイン後も拒否されます。
 
-The helper registers two per-user LaunchAgents and an optional third for Strata. It runs a separate demo origin on 127.0.0.1 port 8710, checks for HTTP 403 on anonymous requests and starts the connector. It does not configure the Cloudflare account, Access policies, cache rules or DNS. Use only one instance of this helper per user. The existing local app on 8700 remains independent.
+The helper registers per-user LaunchAgents for the origin and tunnel, with optional Strata and Irodori TTS jobs. It runs an origin on 127.0.0.1 port 8710, checks for HTTP 403 on anonymous requests and starts the connector. Configure the Cloudflare account, Access policies, cache rules and DNS separately. Use only one instance of this helper per user. The existing local app on 8700 remains independent.
 
 ```sh
 # Optional preflight. Stop the connector and reject all users.
 .venv/bin/python mac_cloudflare.py lock --host viewer.example.org
 # Install or update both jobs with a configured Access application.
 .venv/bin/python mac_cloudflare.py connect --host viewer.example.org --team TEAM_SLUG --aud ACCESS_APP_AUD --tunnel TUNNEL_UUID
+# Optional narration service. The existing origin and connector keep running.
+.venv/bin/python mac_cloudflare.py start-irodori --irodori-dir /absolute/path/to/Irodori-TTS-Server
 # Inspect the jobs. Do not publish the environment or local logs.
 launchctl print "gui/$(id -u)/org.titanviewer.pathology.origin"
 launchctl print "gui/$(id -u)/org.titanviewer.pathology.tunnel"

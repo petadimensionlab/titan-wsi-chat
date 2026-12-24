@@ -3,9 +3,11 @@ services:
     depends_on: !reset {}
     environment:
       TITAN_LLM_URL: http://host.docker.internal:11434/v1
+      TITAN_TTS_HOST: host.docker.internal
   viewer-public:
     depends_on: !reset {}
     environment:
       TITAN_LLM_URL: http://host.docker.internal:11434/v1
+      TITAN_TTS_HOST: host.docker.internal
   ollama:
     profiles: ["container-ollama"]

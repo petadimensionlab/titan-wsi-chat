@@ -4,13 +4,13 @@
   const limit = 500;
   const labels = {
     slide: 'スライド選択', roi: '範囲指定', analyze: '核候補の解析', chat: 'チャット',
-    export: '出力', reference: '参照核', knowledge: '免疫知識', rna: 'RNA 解析',
+    export: '出力', reference: '参照核', knowledge: '免疫細胞ナレッジベース', rna: 'RNA 解析',
     simulation: '浸潤モデル', research: '文献調査', literature: '文献検索',
     translation: '翻訳', colab: 'Colab'
   };
   const counters = {
     reference: '参照核', candidates: '候補核', inflammatory: '炎症性核',
-    matched: '一致', total: '総数', count: '件数', seed: '乱数シード'
+    matched: '一致', total: '総数', count: '件数', seed: '乱数シード', regions: '解析区画数'
   };
   const enums = {
     engine: ['local', 'auto', 'offline', 'strata', 'ollama', 'webui', 'cpu', 'gpu'],
@@ -18,7 +18,8 @@
            'activation', 'knockdown', 'overexpression', 'deletion', 'nnls', 'bayesprism'],
     format: ['docx', 'xlsx', 'csv', 'pptx', 'pdf', 'svg', 'zip', 'mp3', 'mp4', 'json', 'ipynb']
   };
-  const columns = ['time', 'event', 'slide', 'roi', ...Object.keys(counters), ...Object.keys(enums)];
+  const measures = {area_mm2: '解析面積（mm²）', density: '候補密度（個/mm²）'};
+  const columns = ['time', 'event', 'slide', 'roi', ...Object.keys(counters), ...Object.keys(measures), 'sampled', ...Object.keys(enums)];
   const uint = n => Number.isInteger(n) && n >= 0 && n <= 0xffffffff;
   function clean(event, data, time) {
     if (typeof event !== 'string' || !Object.hasOwn(labels, event)) return null;
@@ -27,7 +28,12 @@
     const row = {time, event};
     for (const field of ['slide', ...Object.keys(counters)]) {
       if (uint(data[field])) row[field] = data[field];
+      if (field === 'slide' && Number.isSafeInteger(data.slide) && data.slide >= 0) row.slide = data.slide;
     }
+    for (const field of Object.keys(measures)) {
+      if (typeof data[field] === 'number' && data[field] >= 0 && data[field] <= 1e12) row[field] = data[field];
+    }
+    if (typeof data.sampled === 'boolean') row.sampled = data.sampled;
     const roi = data.roi;
     if (Array.isArray(roi) && roi.length === 4 && Array.from(roi).every(uint) && roi[2] && roi[3]) {
       row.roi = Array.from(roi);
@@ -61,6 +67,23 @@
   }
   restore();
   let dialog;
+  window.titanReportSession = () => ({events: rows.map(row => clean(row.event, row, row.time))});
+  window.titanLogScope = scope => {
+    try {
+      const previous = sessionStorage.getItem(key + '.scope');
+      if (previous !== scope) {
+        rows = [];
+        sessionStorage.setItem(key + '.scope', scope);
+        save();
+      }
+    } catch { memoryOnly = true; }
+  };
+  document.getElementById('logout')?.addEventListener('click', () => {
+    if (document.getElementById('logout').hidden) return;
+    rows = [];
+    save();
+    try { sessionStorage.removeItem(key + '.scope'); } catch { /* No storage available. */ }
+  });
   window.titanLog = (event, details = {}) => {
     const row = clean(event, details ?? {}, new Date().toISOString());
     if (!row) return;
@@ -105,7 +128,7 @@
     const clock = new Intl.DateTimeFormat('ja-JP', {dateStyle: 'short', timeStyle: 'medium'});
     for (const row of [...rows].reverse()) {
       const tr = body.insertRow();
-      const metrics = Object.entries(counters).filter(([k]) => k in row)
+      const metrics = Object.entries({...counters,...measures}).filter(([k]) => k in row)
         .map(([k, label]) => label + ' ' + row[k]);
       const context = [row.mode, row.engine, row.format].filter(Boolean);
       for (const value of [clock.format(new Date(row.time)), labels[row.event], row.slide,

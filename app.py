@@ -39,6 +39,7 @@ import feedback
 import uploads
 import webui
 import reference_samples as samples
+from report_session import parse_session
 from access import Access
 from analysis import analyze, pixel_sizes, select_regions
 from chat_local import respond, _context
@@ -410,6 +411,7 @@ def api_slides():
         {
             "has_reference": bool(REFERENCES),
             "public_demo": bool(access.host),
+            "session_scope": hashlib.sha256(request.headers.get("Cf-Access-Jwt-Assertion", "").encode()).hexdigest() if access.host else "local",
             "public_data": bool(access.host and not DEMO and os.getenv("TITAN_PUBLIC_DATA") == "1"),
             "public_model": public_model(),
             "public_engine": PUBLIC_ENGINE if public_model() else None,
@@ -614,7 +616,7 @@ def open_native(kind, output, target):
 @app.post("/api/knowledge")
 def api_knowledge():
     if access.host:
-        return jsonify(error="知識グラフはローカル専用です。"), 403
+        return jsonify(error="免疫細胞ナレッジベースの検索はローカル版で利用できます。"), 403
     query = request.get_json(silent=True)
     if not isinstance(query, dict):
         return jsonify(error="JSON object required"), 400
@@ -632,6 +634,8 @@ def research(sid, kind=None):
     if rec is None:
         return jsonify(error="スライドが見つかりません。"), 404
     is_synthetic = DEMO and not (rec.get("reference") or rec.get("uploaded"))
+    if kind in ("docx", "xlsx", "pptx"):
+        request.max_content_length = 262144
     data = request.get_json(silent=True)
     if not isinstance(data, dict):
         return jsonify(error="JSON object required"), 400
@@ -666,6 +670,8 @@ def research(sid, kind=None):
             if kind:
                 exporter = office_export if kind in office_export.FORMATS else exports
                 options = {"colab": True} if use_colab else {}
+                if kind in ("docx", "xlsx", "pptx"):
+                    options["session"] = parse_session(data.get("session"))
                 output = exporter.render(kind, {**rec, **metrics(rec)}, result, is_synthetic, **options)
                 if data.get("open_in"):
                     return open_native(kind, output, data["open_in"])

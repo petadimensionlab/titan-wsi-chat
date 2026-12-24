@@ -86,7 +86,7 @@ import '../style.css';
         <button id="tumor" disabled>CONCH 腫瘍を解析</button>
         <button id="reset" disabled>解除</button>
       </div>
-      <button id="openKnowledge" hidden>免疫知識を調べる →</button>
+      <button id="openKnowledge" hidden>免疫細胞ナレッジベースで調べる →</button>
       <div id="roiCalibration" class="flex flex-wrap gap-2" hidden>
         <small class="w-full">メタデータに画素サイズがない場合は、スキャナーで確認した校正値を入力してください。</small>
         <label>X（µm/px） <input id="roiMppX" type="number" min="0.1" max="1" step="any" class="w-24"></label>
@@ -97,17 +97,17 @@ import '../style.css';
     </section>
   </section>
   <aside class="flex min-h-0 min-w-0 flex-col gap-3 p-4" id="info">
-    <nav><button id="chatTab" aria-pressed="true">チャット</button><button id="infoTab" aria-pressed="false">解析結果</button><button id="knowledgeTab" aria-pressed="false">免疫知識</button></nav>
+    <nav><button id="chatTab" aria-pressed="true">チャット</button><button id="infoTab" aria-pressed="false">解析結果</button><button id="knowledgeTab" aria-pressed="false">免疫細胞ナレッジベース</button></nav>
     <h2 id="infoName">スライド未選択</h2>
     <section id="details" hidden>
       <a id="reportLink" hidden target="_blank" rel="noopener">コホートのレポート ↗</a>
       <a id="summaryLink" hidden href="/reports/conch_zeroshot_report.html" download>CONCH レポート ↓</a>
       <section class="my-3 rounded-lg bg-slate-50 p-3">
         <h2>要約を保存</h2>
-        <small>記録済みの指標と解析済みの候補数をまとめます。画像と会話は含みません。</small>
+        <small>DOCX・XLSX・PPTX に選択中のスライドの指標と、ログイン後にこのタブで記録した解析をまとめます。履歴は最大500件です。画像と会話は含みません。</small>
         <div id="exports" class="mt-2 flex flex-wrap gap-1">
           {['docx','xlsx','csv','pdf'].map(ext => <button data-format={ext} disabled>{ext.toUpperCase()}</button>)}
-          <button data-format="pptx" disabled>PPTX（DeckCraft用）</button>
+          <button data-format="pptx" disabled>PPTX</button>
           <button data-format="mp4" disabled>ナレーション付き MP4</button>
           <button data-format="mp4" id="colabVideo" data-video-backend="colab" disabled>Colab で動画を作成</button>
         </div>
@@ -137,7 +137,8 @@ import '../style.css';
         <div>候補の細胞種は不明です。文献の関連は細胞種を証明しません。</div>
       </div>
       <div id="regionMarkers" class="mb-3 flex flex-wrap gap-1"></div>
-      <h2>ローカル知識グラフを検索</h2>
+      <h2>免疫細胞ナレッジベース</h2>
+      <p>解析範囲に対応するマーカー記録があれば、GigaTIME の仮想予測と IHC・mIF の実測を出典別に確認できます。</p>
       <form id="lookup" class="my-2 flex gap-1">
         <select id="cell" aria-label="細胞種">
           <option value="T">T 細胞</option>
@@ -147,7 +148,7 @@ import '../style.css';
         <input id="marker" class="flex-1" type="search" aria-label="マーカー名" placeholder="例 CD3" maxlength="80" spellcheck="false">
         <button class="primary" id="lookupButton">検索</button>
       </form>
-      <small>空欄で上位の関連を表示します。PMID を押すと外部の PubMed に接続します。</small>
+      <small>ローカル版では T・B・NK 細胞を選び、CD3 などのマーカーや遺伝子、経路について文献上の関連を調べられます。空欄では上位の関連を表示し、PMID を押すと PubMed の出典が開きます。</small>
       <div id="lookupStatus" class="mt-3" role="status"></div>
       <div id="relations"></div>
     </section>

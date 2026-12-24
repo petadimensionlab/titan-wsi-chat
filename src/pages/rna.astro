@@ -104,8 +104,8 @@ import '../rna.css';
         <div id="result" aria-live="polite">入力データを選び、まず集計を実行してください。</div>
       </section>
       <section class="panel">
-        <h2>免疫知識グラフ</h2>
-        <p class="note">発現結果の遺伝子名を押すと検索欄に反映されます。細胞種を押してローカルの関連情報を調べます。</p>
+        <h2>免疫細胞ナレッジベース</h2>
+        <p class="note">発現結果の遺伝子名を押すと検索欄に反映されます。T・B・NK 細胞を選び、関連する遺伝子・経路と出典を確認できます。細胞型の推定割合と文献の関連は別々の情報です。</p>
         <input id="query" aria-label="検索する遺伝子" placeholder="遺伝子名（空欄なら上位の関連）" maxlength="80" spellcheck="false">
         <div id="cells" class="my-3 flex gap-2">
           {['T','B','NK'].map(cell => <button type="button" data-cell={cell}>{cell} 細胞</button>)}

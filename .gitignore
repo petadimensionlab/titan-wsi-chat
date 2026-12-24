@@ -98,3 +98,5 @@
 !/compose.mac.yaml
 
 !/run_lungcancer.sh
+
+!/report_session.py

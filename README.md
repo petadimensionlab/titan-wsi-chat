@@ -53,8 +53,8 @@ npm run build
 - 「チャット」はスライドのパッチ数、対応する予測スコア、組織指標、直近の解析集計を参照します。通常は質問、直近最大 6 メッセージ、許可した指標のみをローカルモデルに渡します。定型モードでは LLM を呼びません。
 - 「範囲を指定」で画像を囲み「選択範囲を解析」を押します。「CONCH 腫瘍を解析」は LUAD / LUSC パッチのうち最大 32 枚を座標順の等間隔区間から抽出します。矩形が一辺 4096 px または面積 4,194,304 px を超える場合は「選択範囲をサンプル解析」で最大 16 区画を調べます。候補数と密度は実際に読んだ区画だけを集計します。両軸の画素サイズは 0.1〜1.0 µm/px が必要です。欠けている場合はスキャナーで確認した値を入力できます。
 - H&E で固定の色・形状条件に合う 12〜80 µm² の小型濃染核候補を表示します。面積は背景込みです。境界をまたぐ核は除外します。**臨床精度は未検証です。免疫細胞の同定、浸潤の確定、診断には使えません。**
-- 「免疫知識」は [Immune Knowledge Graph](https://github.com/KChen-lab/immune-knowledgegraph.github.io) の data をローカル検索します。親階層から同名のチェックアウトを探します。別の場所では TITAN_KG_DIR に data の絶対パスを指定します。検索はオフライン、PMID を開くときだけ外部接続します。[マーカー CSV と研究設計](RESEARCH.md)を参照してください。
-- 「解析結果」で数値要約を DOCX、XLSX、CSV、PDF、DeckCraft 用の編集可能な PPTX、ナレーション付き MP4 に保存できます。元画像、会話、症例名は含めません。
+- 「免疫細胞ナレッジベース」では、マーカー記録があれば選択した範囲の GigaTIME の仮想予測や IHC・mIF の実測を出典別に確認できます。ローカル版は [Immune Knowledge Graph](https://github.com/KChen-lab/immune-knowledgegraph.github.io) の data で T・B・NK 細胞の遺伝子・マーカー・経路と出典を検索します。親階層から同名のチェックアウトを探します。別の場所では TITAN_KG_DIR に data の絶対パスを指定します。検索はオフラインで、PMID を開くと PubMed に接続します。[マーカー CSV と研究設計](RESEARCH.md)を参照してください。
+- 「解析結果」では選択中のスライドの数値を DOCX、XLSX、CSV、PDF、編集可能な PPTX、ナレーション付き MP4 に保存できます。DOCX と XLSX には同一タブ・同一認証セッションの操作履歴を最大500件、PPTX には履歴の要約と直近12件の核候補解析を収録します。元画像、会話、症例名は含みません。
 
 ### ローカルモデル / Local models
 
@@ -120,7 +120,7 @@ Research viewer for existing TITAN results. Follow **Quick start** above and ope
 - Run Ollama locally and pull the desired model before disconnecting. The table lists approximate memory targets for quantized vision models. Default text and vision models are qwen3:4b and gemma4:e4b. Use the per-message attachment checkbox to send a selected crop up to 1024 px to the local vision model. Otherwise, only the question, up to six recent messages and selected metrics are sent. Avoid identifiers, disable cloud forwarding and use local weights. Offline lookup makes no model calls.
 - Draw a rectangle or screen estimated LUAD/LUSC patches. Up to 32 non-overlapping patches and 4,194,304 pixels are examined. Both axes require 0.1–1.0 µm/px. Use measured scanner calibration when metadata is missing. For a larger rectangle, the labeled sample action screens up to 16 subregions and reports their own counts and density. Fixed color and shape rules flag small dark nuclei. These candidates cannot determine lineage or prove infiltration. Density includes background. No clinical validation. Never use for diagnosis or treatment.
 - Set TITAN_KG_DIR to the local immune graph data directory for T, B and NK literature search. Optional aligned marker CSVs have columns x,y,source,markers with level-0 centroids, source GigaTIME, IHC or mIF and pipe-separated marker names. Virtual predictions and measurements are counted separately. GigaTIME inference is not bundled. See the RNA section below for expression analysis.
-- Under 解析結果, export summaries as DOCX, XLSX, CSV, PDF, editable PPTX for DeckCraft, or narrated MP4.
+- Under 解析結果, export slide summaries as DOCX, XLSX, CSV, PDF, editable PPTX, or narrated MP4. DOCX and XLSX include up to 500 recorded actions in the current tab and Access session. PPTX includes activity counts and the latest 12 nucleus candidate analyses.
 - For native, local Open WebUI, set a private random TITAN_WEBUI_KEY before startup. Add an OpenAI connection at http://127.0.0.1:8700/v1 using that key. Pick the model ID displayed under 解析結果. Refresh after restarting. All key holders can query all slides' stored metrics. Disable external services and review chat retention. Docker localhost is separate. The adapter is off by default and disabled in Cloudflare mode.
 - Use [Cloudflare Tunnel and Access](CLOUDFLARE.md) only for authorized network access. Offline use requires no tunnel. Test with `.venv/bin/python -m unittest`. Rebuild after front-end edits with `npm run build`.
 
@@ -163,9 +163,18 @@ Use **Mac のアプリで開く** to save reports under ~/Downloads/TITAN and op
 
 ナレーションは [Irodori TTS Server](https://github.com/Aratako/Irodori-TTS-Server) が生成します。OS に合うバックエンドを導入し、同じホストで `--host 127.0.0.1 --port 8088` を指定して起動します。初回は Irodori のモデル取得が必要です。事前に取得と読み込みを済ませるには Irodori に `IRODORI_PRELOAD=true` を設定します。日本語フォントが自動検出されなければ `TITAN_FONT` に指定します。「ナレーション付き MP4」はローカルの FFmpeg で作成します。
 
+Mac の Cloudflare サーバーでは、Irodori の依存関係を入れた後、稼働中のビューアを止めずに読み上げサービスを追加できます。Docker Desktop で Mac 側の Irodori を使うときは `compose.mac.yaml` を重ねます。Irodori をコンテナ内で実行する場合は最後に `compose.tts.yaml` を重ねます。
+
+```sh
+.venv/bin/python mac_cloudflare.py start-irodori --irodori-dir /absolute/path/to/Irodori-TTS-Server
+curl -fsS http://127.0.0.1:8088/health
+```
+
 「Colab で動画を作成」はローカル画面でのみ選べます。ログイン済みの Google Colab CLI を使い、確認後にレポートの文字を描いた画像と Irodori のナレーションを送ります。Colab CPU で MP4 を生成し、取得後にランタイムを停止します。この操作に GPU は不要です。出力素材に含まれる解析指標の送信可否を確認してください。
 
 Run Irodori TTS on the same host at `127.0.0.1:8088`. Use `TITAN_FONT` to set a Japanese font if needed. The normal MP4 button encodes locally with FFmpeg. The Colab button requires a local viewer and an authenticated `colab` CLI. After confirmation, it sends the rendered summary and narration to a Colab CPU runtime and stops the runtime after returning the MP4.
+
+On a native macOS Cloudflare origin, use the command above to add Irodori without restarting the viewer. Append `--irodori-dir /absolute/path/to/Irodori-TTS-Server` to `connect` to start both together. Docker Desktop can use the Mac's Irodori with `compose.mac.yaml`; layer `compose.tts.yaml` last to use the sidecar.
 
 ### Colab
 

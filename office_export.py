@@ -9,6 +9,7 @@ from docx.oxml.ns import qn
 from docx.shared import Mm, Pt, RGBColor
 from openpyxl import Workbook
 from openpyxl.styles import Alignment, Font, PatternFill
+from openpyxl.utils import get_column_letter
 from reportlab.lib.colors import HexColor
 from reportlab.lib.pagesizes import A4
 from reportlab.lib.styles import ParagraphStyle
@@ -17,7 +18,8 @@ from reportlab.pdfbase.cidfonts import UnicodeCIDFont
 from reportlab.platypus import Paragraph, SimpleDocTemplate
 
 from chat_local import METRICS, _context
-from exports import scenes
+from exports import report_scenes, scenes
+import report_session
 
 FORMATS = {
     "docx": "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
@@ -70,13 +72,18 @@ def rows(rec, analysis, demo):
         ):
             if nuclei[key] is not None:
                 yield group, label, key, nuclei[key], unit
+        for axis, label, value in zip("xywh", ("X", "Y", "幅", "高さ"), analysis.get("roi") or ()):
+            yield group, "ROI " + label, "roi_" + axis, value, "px"
+        for axis, value in zip("xy", analysis.get("mpp", ())):
+            yield group, "画素サイズ " + axis.upper(), "mpp_" + axis, value, "µm/px"
+        yield group, "一部抽出", "sampled", nuclei["sampled"], ""
     for title, lines in scenes(rec, analysis):
         if title == "結果を読むときの注意":
             for line in lines:
                 yield title, "注意事項", "", line, ""
 
 
-def spreadsheet(data, output):
+def spreadsheet(data, output, session):
     book = Workbook()
     book.properties.title = TITLE
     book.properties.creator = "TITAN"
@@ -84,10 +91,25 @@ def spreadsheet(data, output):
     sheet.title = "研究指標"
     for row in data:
         sheet.append(row)
+    format_sheet(sheet, (24, 45, 31, 56, 16))
+    overview = book.create_sheet("セッション概要")
+    overview.append(("ブラウザーに記録した操作",))
+    for line in report_session.summary(session):
+        overview.append((line,))
+    format_sheet(overview, (72,))
+    history = book.create_sheet("セッション履歴")
+    history.append(report_session.HEADERS)
+    for row in report_session.rows(session):
+        history.append(row)
+    format_sheet(history, (29, 27, 23, 17, 17, 12, 13, 13, 13, 13, 13, 23, 25, 18, 15, 42))
+    book.save(output)
+
+
+def format_sheet(sheet, widths):
     sheet.freeze_panes = "A2"
     sheet.auto_filter.ref = sheet.dimensions
-    for column, width in zip("ABCDE", (24, 45, 31, 56, 16)):
-        sheet.column_dimensions[column].width = width
+    for index, width in enumerate(widths, 1):
+        sheet.column_dimensions[get_column_letter(index)].width = width
     for row in sheet.iter_rows():
         header = row[0].row == 1
         background = TEAL if header else "EEF7F6" if row[0].row % 2 == 0 else "FFFFFF"
@@ -96,10 +118,9 @@ def spreadsheet(data, output):
             cell.font = Font(name="Yu Gothic", size=11, bold=header, color="FFFFFF" if header else INK)
             cell.alignment = Alignment(vertical="center")
         sheet.row_dimensions[row[0].row].height = 20
-    book.save(output)
 
 
-def word(pages, output, demo):
+def word(pages, output, demo, session):
     doc = Document()
     doc.core_properties.title = TITLE
     doc.core_properties.author = "TITAN"
@@ -138,6 +159,24 @@ def word(pages, output, demo):
         doc.add_heading(title, level=1)
         for line in lines:
             doc.add_paragraph(line)
+    doc.add_heading("タブの操作履歴", level=1)
+    for line in report_session.summary(session):
+        doc.add_paragraph(line)
+    if session:
+        doc.add_paragraph("ブラウザーに記録した操作と集計値")
+        table = doc.add_table(rows=1, cols=4)
+        table.style = "Table Grid"
+        header = table.rows[0]
+        header._tr.get_or_add_trPr().append(OxmlElement("w:tblHeader"))
+        for cell, name in zip(header.cells, ("日時（UTC）", "操作", "スライド", "範囲・結果")):
+            cell.text = name
+        for event in session:
+            values = (event["time"][:19].replace("T", " "), report_session.EVENTS[event["event"]],
+                      str(event.get("slide", "")), report_session.detail(event))
+            row = table.add_row()
+            row._tr.get_or_add_trPr().append(OxmlElement("w:cantSplit"))
+            for cell, value in zip(row.cells, values):
+                cell.text = value
     doc.save(output)
 
 
@@ -163,7 +202,7 @@ def pdf(pages, output, demo):
     doc.build(story)
 
 
-def render(kind, rec, analysis, demo):
+def render(kind, rec, analysis, demo, *, session=()):
     if kind not in FORMATS:
         raise ValueError("ファイル形式を確認してください。")
     if kind == "csv":
@@ -172,7 +211,9 @@ def render(kind, rec, analysis, demo):
         return output.getvalue().encode("utf-8-sig")
     output = BytesIO()
     if kind == "xlsx":
-        spreadsheet(rows(rec, analysis, demo), output)
+        spreadsheet(rows(rec, analysis, demo), output, session)
+    elif kind == "docx":
+        word(report_scenes(rec, analysis), output, demo, session)
     else:
-        (word if kind == "docx" else pdf)(scenes(rec, analysis), output, demo)
+        pdf(scenes(rec, analysis), output, demo)
     return output.getvalue()

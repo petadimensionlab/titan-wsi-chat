@@ -135,4 +135,5 @@ def analyze(slide, roi=None, tumor_patches=None, *, calibration=None, sample_lar
         summary += " 不足していた画素サイズには入力した校正値を使用しました。"
     return dict(mode="roi" if total is None else "tumor", points=points, count=len(points),
                 area_mm2=area, density=density, summary=summary, mpp=[mx, my],
-                regions=regions, total_patches=total, sampled=sampled, sampled_roi=sampled_roi)
+                regions=regions, total_patches=total, sampled=sampled, sampled_roi=sampled_roi,
+                roi=roi)

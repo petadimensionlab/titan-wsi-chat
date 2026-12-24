@@ -17,6 +17,7 @@ from pptx.dml.color import RGBColor
 from pptx.util import Inches, Pt
 
 from chat_local import _context
+import report_session
 
 LIMIT = threading.BoundedSemaphore(2)
 FORMATS = {"mp4":"video/mp4",
@@ -75,9 +76,53 @@ def scenes(rec, analysis):
 def layout(title, lines, i, n, demo):
     yield 78, 54, 24, "08746C", f"TITAN    /    {'合成デモ' if demo else '研究用'}                                     {i:02}  /  {n:02}"
     yield 78, 125, 52, "102D41", title
+    spacing = 58 if len(lines) > 5 else 69
     for j, line in enumerate(lines):
-        yield 80, 242+j*69, 33, "23465B", line
+        yield 80, 242+j*spacing, 33, "23465B", line
     yield 78, 635, 22, "526B7C", "研究用資料     •     診断・治療判断には使用できません"
+
+
+def report_scenes(rec, analysis):
+    for title, lines in scenes(rec, analysis):
+        yield title, lines
+        if title == "小型濃染核の探索":
+            details = []
+            if roi := analysis.get("roi"):
+                details.extend([f"ROI 原点　X {roi[0]:,} / Y {roi[1]:,} px",
+                                f"ROI サイズ　幅 {roi[2]:,} / 高さ {roi[3]:,} px"])
+            if mpp := analysis.get("mpp"):
+                details.append(f"画素サイズ　X {mpp[0]:g} / Y {mpp[1]:g} µm/px")
+            details.append(f"処理した区画　{len(analysis['regions']):,} 件")
+            if analysis.get("sampled"):
+                details.append("候補数と密度は抽出区画の集計です。")
+            yield "選択範囲と解析条件", details
+
+
+def history_scenes(session):
+    analyses = [event for event in session if event["event"] == "analyze"]
+    lines = report_session.summary(session)
+    if analyses:
+        lines.append("PPTX は直近12解析、DOCX・XLSX は全記録を収録。")
+    yield "タブの操作履歴", lines
+    recent = analyses[-12:]
+    for start in range(0, len(recent), 2):
+        lines = []
+        for event in recent[start:start+2]:
+            time = event["time"][5:16].replace("T", " ")
+            mode = "CONCH" if event.get("mode") == "tumor" else "ROI"
+            lines.append(f"{time} UTC　{mode}　スライド {event.get('slide', '—')}")
+            count, area, density = (event.get(key) for key in ("candidates", "area_mm2", "density"))
+            values = [f"候補 {count:,} 個"] if count is not None else []
+            if area is not None:
+                values.append(f"{area:.3g} mm²")
+            if density is not None:
+                values.append(f"{density:.3g} 個/mm²")
+            if event.get("sampled"):
+                values.append("一部抽出")
+            lines.append("　".join(values) or "集計値の記録なし")
+            if roi := event.get("roi"):
+                lines.append("ROI（x, y, 幅, 高さ） " + ", ".join(map(str, roi)) + " px")
+        yield "核候補の解析履歴", lines
 
 
 def presentation(pages, path, demo):
@@ -102,8 +147,14 @@ def run(*args):
                    stderr=subprocess.PIPE, check=True, timeout=90)
 
 
+def tts_host():
+    if os.getenv("TITAN_CONTAINER") != "1":
+        return "127.0.0.1"
+    return "host.docker.internal" if os.getenv("TITAN_TTS_HOST") == "host.docker.internal" else "irodori"
+
+
 def speak(text, path):
-    host = "irodori" if os.getenv("TITAN_CONTAINER") == "1" else "127.0.0.1"
+    host = tts_host()
     conn = http.client.HTTPConnection(host, 8088, timeout=90)
     try:
         body = json.dumps(dict(model="irodori-tts", input=text, voice="none", response_format="wav",
@@ -111,7 +162,7 @@ def speak(text, path):
         conn.request("POST", "/v1/audio/speech", body, {"Content-Type":"application/json"})
         res = conn.getresponse()
         if res.status != 200:
-            raise ValueError("Irodori の音声生成に失敗しました。")
+            raise ValueError(f"Irodori TTS が音声生成を完了できませんでした（HTTP {res.status}）。モデルとサーバーログを確認してください。")
         limit = 32 * 1024 * 1024
         audio = res.read(limit + 1)
         if len(audio) > limit or audio[:4] not in (b"RIFF", b"RF64") or audio[8:12] != b"WAVE":
@@ -120,7 +171,7 @@ def speak(text, path):
     except TimeoutError as exc:
         raise ValueError("Irodori TTS の応答がタイムアウトしました。初回はモデルの取得と読み込みを待って再試行してください。") from exc
     except (OSError, http.client.HTTPException) as exc:
-        raise ValueError("Irodori TTS の起動状態を確認してください。") from exc
+        raise ValueError(f"Irodori TTS（{host}:8088）に接続できません。サーバー管理者は Irodori の起動と /health を確認してください。") from exc
     finally:
         conn.close()
 
@@ -204,7 +255,7 @@ def colab_video(path, count):
             raise ValueError(f"Colab の停止を確認できません。セッション名は {session} です。") from exc
 
 
-def render(kind, rec, analysis, demo, *, colab=False):
+def render(kind, rec, analysis, demo, *, colab=False, session=()):
     if kind not in FORMATS:
         raise ValueError("ファイル形式を確認してください。")
     if not LIMIT.acquire(blocking=False):
@@ -212,10 +263,10 @@ def render(kind, rec, analysis, demo, *, colab=False):
     try:
         with tempfile.TemporaryDirectory() as work:
             path = Path(work) / ("report." + kind)
-            pages = list(scenes(rec, analysis))
             if kind == "pptx":
-                presentation(pages, path, demo)
+                presentation([*report_scenes(rec, analysis), *history_scenes(session)], path, demo)
             else:
+                pages = list(scenes(rec, analysis))
                 render_frames(pages, path.parent, demo)
                 (colab_video if colab else encode_video)(path, len(pages))
             return path.read_bytes()

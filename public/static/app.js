@@ -30,6 +30,7 @@ async function api(path, body) {
 async function init() {
   clearChat();
   const data = await api('/api/slides');
+  window.titanLogScope?.(data.session_scope ?? 'local');
   $('native').closest('details').hidden = !data.native_apps;
   if (data.public_demo) {
     publicModel = data.public_model || '';
@@ -55,9 +56,9 @@ async function init() {
     $('preset').parentElement.hidden = $('model').hidden = true;
     $('colabVideo').hidden = true;
     $('native').closest('details').hidden = $('caption').parentElement.hidden = true;
-    document.querySelectorAll('a[href="/rna"], #research, [data-format="zip"], #art + small, #lookup, #lookup + small, #knowledge h2')
+    document.querySelectorAll('a[href="/rna"], #research, [data-format="zip"], #art + small, #lookup, #lookup + small')
       .forEach(el => el.hidden = true);
-    $('lookupStatus').textContent = '知識グラフの検索はローカル専用です。';
+    $('lookupStatus').textContent = 'マーカーや文献の検索は、ローカル版の免疫細胞ナレッジベースで利用できます。';
     document.querySelector('header span.rounded-md').textContent = data.public_data ? '認証済み・研究用' : data.has_reference ? '認証済み・合成＋実画像' : '認証済み・合成デモ';
   }
   SLIDES = data.slides;
@@ -550,7 +551,8 @@ function renderMarkers() {
     return;
   }
   const help = document.createElement('small');
-  help.textContent = '同じ解析範囲の別集計です。数字はマーカーごとの細胞記録数（重複あり）。押すと関連文献を検索します。CD16 単独では NK 細胞と同定できません。';
+  help.textContent = '数字はマーカーごとの細胞記録数（重複あり）です。CD16 単独で NK 細胞を同定することはできません。';
+  if (!$('lookupButton').disabled) help.textContent += ' マーカーを押すと関連文献を検索できます。';
   list.append(help);
   for (const item of analysis.markers) {
     const button = document.createElement('button');
@@ -732,7 +734,8 @@ async function analyze(tumor) {
     analysis = data;
     window.titanLog?.('analyze',{slide:slide.id,mode:data.mode,roi:tumor?undefined:roi,
       candidates:data.count,reference:data.reference_counts?Object.values(data.reference_counts).reduce((a,b)=>a+b,0):undefined,
-      inflammatory:data.reference_counts?.inflammatory});
+      inflammatory:data.reference_counts?.inflammatory,area_mm2:data.area_mm2,density:data.density,
+      regions:data.regions?.length,sampled:data.sampled});
     message('候補探索',data.summary);
     $('notice').textContent = (reference ? '黄点は矩形内の候補です。参照核との一致数ではありません。' : '黄色の点が候補です。')+data.summary;
     $('togglePatches').checked = false;
@@ -899,7 +902,9 @@ async function saveSummary(format,open_in,video_backend) {
   try {
     const response = await fetch('/api/slide/'+slide.id+'/export/'+format,{
       method:'POST', headers:{'Content-Type':'application/json'},
-      body:JSON.stringify({analysis_id:analysis?.analysis_id,caption:$('caption').checked,open_in,video_backend,confirm_colab})
+      body:JSON.stringify({analysis_id:analysis?.analysis_id,
+        session:['docx','xlsx','pptx'].includes(format) ? window.titanReportSession?.() : undefined,
+        caption:['svg','zip'].includes(format) && $('caption').checked,open_in,video_backend,confirm_colab})
     });
     if (response.ok) window.titanLog?.('export',{slide:slide.id,format});
     if (response.ok && open_in) {

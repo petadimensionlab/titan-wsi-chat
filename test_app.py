@@ -60,6 +60,47 @@ class ViewerTests(unittest.TestCase):
         with patch.object(self.viewer.access, "host", "viewer.example.org"):
             self.assertEqual(self.client.get("/api/slides").status_code, 403)
 
+    def test_office_exports_include_current_roi_and_tab_history(self):
+        from io import BytesIO
+        from docx import Document
+        from openpyxl import load_workbook
+        from pptx import Presentation
+
+        path = "/api/slide/0"
+        roi = [400, 300, 420, 420]
+        result = self.client.post(path + "/analyze", json={"roi": roi}).json
+        event = dict(time="2026-01-02T03:04:05.123Z", event="analyze", slide=0, mode="roi",
+                     roi=roi, candidates=result["count"], area_mm2=result["area_mm2"],
+                     density=result["density"], regions=1, sampled=False, filename="PRIVATE-NAME")
+        body = dict(analysis_id=result["analysis_id"], session={"events": [event]})
+
+        def download(kind):
+            with self.client.post(f"{path}/export/{kind}", json=body) as response:
+                self.assertEqual(response.status_code, 200)
+                self.assertEqual(response.headers["Cache-Control"], "no-store")
+                return BytesIO(response.data)
+
+        doc = Document(download("docx"))
+        self.assertIn("選択範囲と解析条件", [p.text for p in doc.paragraphs])
+        self.assertEqual(doc.tables[0].cell(1, 1).text, "核候補の解析")
+        self.assertIn("ROI 400, 300, 420, 420 px", doc.tables[0].cell(1, 3).text)
+        self.assertNotIn("PRIVATE-NAME", doc.tables[0].cell(1, 3).text)
+
+        workbook = load_workbook(download("xlsx"))
+        history = list(workbook["セッション履歴"].values)[1]
+        self.assertEqual(history[6:11], (*roi, result["count"]))
+        self.assertAlmostEqual(history[11], result["area_mm2"])
+        self.assertAlmostEqual(history[12], result["density"])
+        self.assertEqual(history[13], 1)
+        self.assertIs(history[14], False)
+        self.assertNotIn("PRIVATE-NAME", str(history))
+
+        deck = Presentation(download("pptx"))
+        text = "\n".join(shape.text for slide in deck.slides for shape in slide.shapes if shape.has_text_frame)
+        self.assertIn("核候補の解析履歴", text)
+        self.assertIn(f"候補 {result['count']:,} 個", text)
+        self.assertNotIn("PRIVATE-NAME", text)
+
     def test_logout_is_rendered_only_for_authenticated_access_page(self):
         with tempfile.TemporaryDirectory() as folder, patch.object(self.viewer, "STATIC", Path(folder)):
             (Path(folder) / "index.html").write_text(

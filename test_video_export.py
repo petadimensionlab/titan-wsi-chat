@@ -1,4 +1,5 @@
 """Check the video export contract without opening a billable runtime."""
+import os
 import shutil
 import subprocess
 import tempfile
@@ -11,6 +12,26 @@ import exports
 
 
 class VideoExportTests(unittest.TestCase):
+    def test_speech_uses_the_deployment_local_irodori_host(self):
+        configurations = (
+            ({}, "127.0.0.1"),
+            ({"TITAN_CONTAINER": "1"}, "irodori"),
+            ({"TITAN_CONTAINER": "1", "TITAN_TTS_HOST": "host.docker.internal"}, "host.docker.internal"),
+        )
+        for env, host in configurations:
+            with self.subTest(host=host), tempfile.TemporaryDirectory() as folder, \
+                    patch.dict(os.environ, env, clear=True), patch("exports.http.client.HTTPConnection") as connect:
+                connection = connect.return_value
+                connection.getresponse.return_value.status = 200
+                wav = b"RIFF\x00\x00\x00\x00WAVE"
+                connection.getresponse.return_value.read.return_value = wav
+                path = Path(folder) / "sample.wav"
+                exports.speak("テスト", path)
+                connect.assert_called_once_with(host, 8088, timeout=90)
+                self.assertEqual(connection.request.call_args.args[:2], ("POST", "/v1/audio/speech"))
+                self.assertEqual(path.read_bytes(), wav)
+                connection.close.assert_called_once()
+
     def test_send_only_rendered_frames_and_narration_and_stop(self):
         with tempfile.TemporaryDirectory() as folder:
             root = Path(folder)
