@@ -61,7 +61,15 @@ def main():
         device=device, return_transform=True)
     model.eval()
 
-    cohorts = json.loads((root / "cohorts.json").read_text(encoding="utf-8"))
+    config = root / "cohorts.json"
+    if config.is_file():
+        cohorts = json.loads(config.read_text(encoding="utf-8"))
+    else:
+        dirs = sorted(d for d in (root / "results").glob("*") if d.is_dir() and
+                      ((d / "summary.csv").exists() or any(d.glob("*.h5"))))
+        cohorts = [dict(name=d.name,
+                        data_dir="data/" + d.name.split("_TITAN")[0],
+                        results_dir=str(d.relative_to(root))) for d in dirs]
     for cohort in cohorts:
         if cohort["name"] not in args.cohorts:
             continue
