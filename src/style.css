@@ -20,6 +20,7 @@ main { display:grid; grid-template-columns:clamp(210px,19vw,320px) minmax(0,1fr)
 button,input,select,textarea { font:inherit; font-size:13px; padding:7px 10px; background:white; border:1px solid #cdd9df; color:inherit; border-radius:7px; min-width:0 }
 button,select { cursor:pointer }
 button:disabled { opacity:.48; cursor:default }
+header .simulation-pending:disabled { flex-shrink:0; background:transparent; border-color:#64748b; color:#cbd5e1; opacity:1 }
 button:enabled:hover,button[aria-pressed=true],.active { color:var(--accent); background:var(--pale); border-color:#78b7ac }
 .primary { background:var(--accent); color:white; border-color:var(--accent) }
 #slideList,#details,#messages,#tools { overflow:auto }
