@@ -27,7 +27,10 @@ class Access:
         self.keys = jwt.PyJWKClient(self.issuer + "/cdn-cgi/access/certs", timeout=5)
 
     def accepts(self, token):
+        import sys
         if self.locked or not token:
+            if not token and not self.locked:
+                print("access: rejected request without Cf-Access-Jwt-Assertion", file=sys.stderr)
             return False
         try:
             key = self.keys.get_signing_key_from_jwt(token)
@@ -39,6 +42,10 @@ class Access:
             allowed = {line.strip().casefold()
                        for line in self.email_file.read_text(encoding="utf-8").splitlines()
                        if line.strip() and not line.lstrip().startswith("#")}
-            return isinstance(email, str) and email.casefold() in allowed
-        except (jwt.PyJWTError, ValueError, TypeError, OSError):
+            ok = isinstance(email, str) and email.casefold() in allowed
+            if not ok:
+                print(f"access: email not allowed: {email!r}", file=sys.stderr)
+            return ok
+        except (jwt.PyJWTError, ValueError, TypeError, OSError) as err:
+            print(f"access: token rejected: {err!r}", file=sys.stderr)
             return False
