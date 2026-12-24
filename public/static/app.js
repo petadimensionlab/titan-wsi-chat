@@ -62,6 +62,7 @@ async function init() {
   }
   SLIDES = data.slides;
   $('uploadPanel').hidden = !data.uploads;
+  $('logout').hidden = !data.public_demo;
   if (data.uploads) configureUpload(data.upload_limit_mb);
   if (data.has_atlas) loadAtlas();
   $('summaryLink').hidden = !data.has_summary;
