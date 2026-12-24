@@ -48,13 +48,24 @@ class FeedbackTests(unittest.TestCase):
 
     def test_validation(self):
         for data in ({"category":"test"}, {"category":[]}, {"message":" "}, {"message":"a"*2001},
-                     {"notify":True}, {"to":"elsewhere"}):
+                     {"notify":1}, {"to":"elsewhere"}):
             self.assertEqual(self.post(**data).status_code, 400)
         self.assertEqual(self.post(message="a"*17000).status_code, 413)
         self.assertEqual(self.post(None).status_code, 403)
         self.access.host = "viewer.example.org"
         self.assertEqual(self.post().status_code, 403)
         self.assertEqual(self.post("https://viewer.example.org").status_code, 201)
+
+    def test_legacy_email_form_is_accepted_without_telegram_delivery(self):
+        with patch.dict("os.environ", self.settings):
+            for value in (False, True):
+                with self.subTest(notify=value):
+                    response = self.post(notify=value)
+                    self.assertEqual(response.status_code, 201)
+                    self.assertTrue(response.json["saved"])
+                    self.assertEqual(response.json["notification"], "legacy_form")
+            self.assertEqual(self.post().json["notification"], "pending")
+        self.connection.assert_not_called()
 
     def test_limit(self):
         with patch("feedback.time.monotonic", return_value=10):

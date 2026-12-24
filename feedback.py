@@ -147,7 +147,10 @@ def install(app, access):
         if request.content_length is None or request.content_length > 16384:
             return jsonify(error="送信サイズが大きすぎます。"), 413
         data = request.get_json(silent=True)
-        if not isinstance(data, dict) or set(data) - {"category", "message"}:
+        if not isinstance(data, dict) or set(data) - {"category", "message", "notify"}:
+            return jsonify(error="入力項目を確認してください。"), 400
+        legacy_form = "notify" in data
+        if legacy_form and not isinstance(data["notify"], bool):
             return jsonify(error="入力項目を確認してください。"), 400
         category = data.get("category")
         text = data.get("message")
@@ -167,7 +170,11 @@ def install(app, access):
                 return jsonify(error="送信回数の上限です。10分後に再度お試しください。"), 429, {"Retry-After": "600"}
             recent.append((now, actor))
 
-        status = "pending" if _telegram_settings() is not None else "unconfigured"
+        # The retired form only disclosed email. Accept it without forwarding its text to Telegram.
+        if legacy_form:
+            status = "legacy_form"
+        else:
+            status = "pending" if _telegram_settings() is not None else "unconfigured"
         record = dict(id=secrets.token_hex(16), created_at=datetime.now(timezone.utc).isoformat(),
                       category=category, message=text.strip(), telegram=status)
         try:
