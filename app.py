@@ -20,6 +20,7 @@ import math
 import threading
 from collections import OrderedDict
 from pathlib import Path
+from zipfile import BadZipFile
 
 import h5py
 import numpy as np
@@ -269,6 +270,20 @@ load_tissue()
 CONCH: dict = {"classes": []}
 _conch_npz: dict = {}        # results_dir 名 -> {stems, labels, counts}
 _conch_metrics: dict = {}    # results_dir 名 -> {stem: csv row}
+_conch_errors: dict = {}
+
+
+def read_conch_cache(path, ids):
+    with np.load(path, allow_pickle=False) as data:
+        stems, counts, labels = (data[key] for key in ("stems", "counts", "labels"))
+        if ("ids" in data and (data["ids"].ndim != 1 or data["ids"].tolist() != ids)
+                or stems.ndim != 1 or stems.dtype.kind != "U"
+                or counts.shape != stems.shape or counts.dtype.kind not in "iu"
+                or np.any(counts < 0) or labels.ndim != 1 or labels.dtype.kind not in "iu"
+                or np.any(labels < 0) or np.any(labels >= len(ids))
+                or sum(map(int, counts)) != len(labels)):
+            raise ValueError("Invalid CONCH cache")
+        return dict(stems=stems.tolist(), labels=labels, counts=counts)
 
 
 def load_conch() -> None:
@@ -277,25 +292,32 @@ def load_conch() -> None:
         res_dir = ROOT / cohort["results_dir"] / "conch_zeroshot"
         basename = f"conch_{rd}.npz"
         cj = res_dir / "classes.json"
-        if cj.is_file():
+        paths = dict.fromkeys((res_dir / basename, res_dir.parent / basename,
+                               ROOT / ".viewer_cache" / basename, CACHE / basename))
+        candidates = [path for path in paths if path.is_file()]
+        try:
             classes = json.loads(cj.read_text(encoding="utf-8"))["classes"]
+            ids = [c["id"] for c in classes]
+            if not ids or any(not isinstance(key, str) for key in ids) or len(set(ids)) != len(ids):
+                raise ValueError("Invalid CONCH classes")
+        except (OSError, KeyError, TypeError, ValueError):
+            _conch_errors[rd] = "CONCH の分類定義（classes.json）を読み込めません。"
+        else:
             if not CONCH["classes"]:
                 CONCH["classes"] = classes
-            if classes == CONCH["classes"]:
-                for npz in dict.fromkeys((res_dir / basename, res_dir.parent / basename,
-                                           ROOT / ".viewer_cache" / basename, CACHE / basename)):
-                    if not npz.is_file():
-                        continue
+            if classes != CONCH["classes"]:
+                _conch_errors[rd] = "CONCH の分類定義が他のコホートと一致しません。"
+            elif not candidates:
+                _conch_errors[rd] = "CONCH のパッチ分類キャッシュ（NPZ）が見つかりません。"
+            else:
+                _conch_errors[rd] = "CONCH のパッチ分類キャッシュ（NPZ）の形式や分類 ID が一致しません。"
+                for npz in candidates:
                     try:
-                        with np.load(npz, allow_pickle=False) as z:
-                            ids = [c["id"] for c in classes]
-                            if "ids" in z and list(z["ids"]) != ids:
-                                continue
-                            candidate = dict(stems=z["stems"].tolist(), labels=z["labels"], counts=z["counts"])
-                        _conch_npz[rd] = candidate
-                        break
-                    except (OSError, KeyError, ValueError):
+                        _conch_npz[rd] = read_conch_cache(npz, ids)
+                    except (OSError, KeyError, ValueError, TypeError, BadZipFile):
                         continue
+                    _conch_errors.pop(rd, None)
+                    break
         mcsv = res_dir / "slide_metrics.csv"
         if mcsv.exists():
             with mcsv.open(newline="", encoding="utf-8") as f:
@@ -500,7 +522,14 @@ def api_slide(sid: int):
         ]
         info["mpp_axes"] = pixel_sizes(s.properties)
         info["mpp"] = info["mpp_axes"][0]
-    info["has_conch_cache"] = conch_slide_labels(rec) is not None
+    try:
+        labels, _, _ = conch_patch_data(rec)
+    except ValueError as exc:
+        info.update(has_conch_cache=False, conch_analysis=False, conch_note=str(exc))
+    else:
+        has_tumor = bool(np.any(np.isin(labels, tumor_classes())))
+        info.update(has_conch_cache=True, conch_analysis=has_tumor,
+                    conch_note="" if has_tumor else "LUAD・LUSC の推定腫瘍パッチがありません。")
     info.update(metrics(rec))
     return jsonify(info)
 
@@ -523,21 +552,17 @@ webui.install(app, SLIDES, metrics, access.host)
 
 def conch_slide_labels(rec):
     if not rec.get("h5"):
-        return None
-    d = _conch_npz.get(Path(rec["h5"]).parent.name)
-    if not d or not isinstance(d["stems"], list) or d["stems"].count(rec["key"]) != 1:
-        return None
+        raise ValueError("このスライドのパッチ座標 H5 が見つかりません。")
+    rd = Path(rec["h5"]).parent.name
+    d = _conch_npz.get(rd)
+    if not d:
+        raise ValueError(_conch_errors.get(rd, "CONCH のパッチ分類キャッシュ（NPZ）が見つかりません。"))
+    if d["stems"].count(rec["key"]) != 1:
+        raise ValueError("NPZ のスライド名に一致する記録がありません。重複とファイル名を確認してください。")
     idx = d["stems"].index(rec["key"])
     counts, labels = d["counts"], d["labels"]
-    if (counts.shape != (len(d["stems"]),) or counts.dtype.kind not in "iu"
-            or np.any(counts < 0) or labels.ndim != 1 or counts.sum() != len(labels)):
-        return None
     start = int(counts[:idx].sum())
-    selection = labels[start:start + int(counts[idx])]
-    if (selection.dtype.kind not in "iu" or
-            np.any(selection < 0) or np.any(selection >= len(CONCH["classes"]))):
-        return None
-    return selection
+    return labels[start:start + int(counts[idx])]
 
 
 def h5_coordinates(rec):
@@ -549,15 +574,24 @@ def h5_coordinates(rec):
     return coords, size
 
 
-def tumor_patches(rec):
+def conch_patch_data(rec):
     labels = conch_slide_labels(rec)
-    if labels is None:
-        raise ValueError("このスライドの CONCH 分類キャッシュを読み込めません。手動で範囲を指定できます。")
-    coords, size = h5_coordinates(rec)
+    try:
+        coords, size = h5_coordinates(rec)
+    except (OSError, KeyError) as exc:
+        raise ValueError("このスライドの H5 座標を読み込めません。") from exc
     if len(labels) != len(coords):
         raise ValueError("CONCH 分類と H5 の座標数が一致しません。元の H5 とキャッシュの組み合わせを確認してください。")
-    tumor = [i for i, c in enumerate(CONCH["classes"]) if c["id"] in ("LUAD", "LUSC")]
-    selected = coords[np.isin(labels, tumor)]
+    return labels, coords, size
+
+
+def tumor_classes():
+    return [i for i, c in enumerate(CONCH["classes"]) if c["id"] in ("LUAD", "LUSC")]
+
+
+def tumor_patches(rec):
+    labels, coords, size = conch_patch_data(rec)
+    selected = coords[np.isin(labels, tumor_classes())]
     if not len(selected):
         raise ValueError("LUAD・LUSC の推定腫瘍パッチがありません。")
     return selected, size
@@ -746,15 +780,10 @@ def api_patches(sid: int):
 
     mode = request.args.get("mode", "pca")
     if mode == "conch":
-        labels = conch_slide_labels(rec)
-        if labels is None:
-            return jsonify(coords=[], colors=[], patch_size=0, note="CONCH 分類キャッシュがありません。")
         try:
-            coords, size = h5_coordinates(rec)
-        except (OSError, ValueError, KeyError):
-            return jsonify(coords=[], colors=[], patch_size=0, note="H5 座標を読み込めません。")
-        if len(labels) != len(coords):
-            return jsonify(coords=[], colors=[], patch_size=0, note="CONCH 分類と H5 の座標数が一致しません。")
+            labels, coords, size = conch_patch_data(rec)
+        except ValueError as exc:
+            return jsonify(coords=[], colors=[], patch_size=0, note=str(exc))
         palette = np.asarray([c["color"] for c in CONCH["classes"]], dtype=np.uint8)
         return jsonify(coords=coords.tolist(), colors=palette[labels].tolist(), patch_size=int(size),
                        counts=np.bincount(labels.astype(np.intp), minlength=len(palette)).tolist())

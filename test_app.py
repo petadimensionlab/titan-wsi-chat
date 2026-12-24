@@ -159,6 +159,36 @@ class ViewerTests(unittest.TestCase):
             self.assertEqual(result.status_code, 200)
             self.assertEqual(result.json["mode"], "tumor")
 
+    def test_conch_status_distinguishes_missing_and_mismatched_patch_data(self):
+        import numpy as np
+
+        api = "/api/slide/0"
+        with patch.object(self.viewer, "_conch_npz", {}):
+            info = self.client.get(api).json
+            self.assertFalse(info["conch_analysis"])
+            self.assertIn("NPZ", info["conch_note"])
+            self.assertEqual(self.client.get(api + "/patches?mode=conch").json["note"], info["conch_note"])
+            self.assertEqual(self.client.post(api + "/analyze", json={"mode": "tumor"}).json["error"], info["conch_note"])
+            self.assertEqual(self.client.post(api + "/analyze", json={"roi": [400,300,420,420]}).status_code, 200)
+
+        bad = {"results": dict(stems=["synthetic"], labels=np.array([0]), counts=np.array([1]))}
+        with patch.object(self.viewer, "_conch_npz", bad):
+            info = self.client.get(api).json
+            self.assertFalse(info["conch_analysis"])
+            self.assertIn("座標数が一致しません", info["conch_note"])
+
+    def test_conch_falls_back_from_invalid_cache_to_valid_research_cache(self):
+        import numpy as np
+
+        invalid = self.viewer.ROOT / "results/conch_zeroshot/conch_results.npz"
+        np.savez_compressed(invalid, stems=["synthetic"], counts=[24], labels=[0])
+        try:
+            with patch.object(self.viewer, "_conch_npz", {}), patch.object(self.viewer, "_conch_errors", {}):
+                self.viewer.load_conch()
+                self.assertTrue(self.client.get("/api/slide/0").json["conch_analysis"])
+        finally:
+            invalid.unlink()
+
     def test_temporary_upload_is_private_and_can_be_removed(self):
         from PIL import Image
         import io

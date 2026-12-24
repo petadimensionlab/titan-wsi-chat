@@ -654,7 +654,11 @@ function controls() {
   overlay.classList.toggle('paint', !!drawing);
   $('run').disabled = !roi || drawing || busy;
   $('run').textContent = largeSelection(roi) ? '選択範囲をサンプル解析' : '選択範囲を解析';
-  $('tumor').disabled = !ready || busy || drawing || !current?.has_h5;
+  const canAnalyzeConch = current?.conch_analysis ?? current?.has_conch_cache ?? current?.has_h5;
+  $('tumor').disabled = !ready || busy || drawing || !canAnalyzeConch;
+  const conchStatus = $('conchStatus');
+  conchStatus.hidden = !current?.has_image || selected?.reference || current?.uploaded || !current?.conch_note;
+  conchStatus.textContent = conchStatus.hidden ? '' : current.conch_note + ' 「範囲を指定」から手動で解析できます。';
   $('reset').disabled = busy || !(roi || analysis || drawing);
   $('send').disabled = $('question').disabled = !current || busy;
   for (const b of $('ideas').children) b.disabled = $('send').disabled;
