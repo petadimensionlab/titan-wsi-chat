@@ -19,7 +19,8 @@ from pathlib import Path
 import h5py
 import numpy as np
 import torch
-from conch.open_clip_custom import create_model_from_pretrained, tokenize
+import torch.nn.functional as F
+from conch.open_clip_custom import create_model_from_pretrained, get_tokenizer
 from PIL import Image
 import openslide
 
@@ -29,13 +30,21 @@ BATCH = 48
 PROMPT = "this is a histopathology image of {}"
 
 
-def text_embeddings(model, classes, device):
+def conch_tokenize(tokenizer, texts):
+    # transformers 5.x removed batch_encode_plus that conch's helper relies on
+    out = tokenizer(texts, max_length=127, truncation=True,
+                    padding="max_length", add_special_tokens=True,
+                    return_tensors="pt")
+    return F.pad(out["input_ids"], (0, 1), value=tokenizer.pad_token_id)
+
+
+def text_embeddings(model, classes, device, tokenizer):
     texts, owner = [], []
     for idx, cls in enumerate(classes):
         for name in cls["names"]:
             texts.append(PROMPT.format(name))
             owner.append(idx)
-    tokens = tokenize(texts, context_length=model.context_length).to(device)
+    tokens = conch_tokenize(tokenizer, texts).to(device)
     with torch.no_grad():
         emb = model.encode_text(tokens)
         emb /= emb.norm(dim=-1, keepdim=True)
@@ -60,6 +69,7 @@ def main():
         "conch_ViT-B-16", args.weights, hf_auth_token=args.hf_token,
         device=device, return_transform=True)
     model.eval()
+    tokenizer = get_tokenizer()
 
     config = root / "cohorts.json"
     if config.is_file():
@@ -78,15 +88,20 @@ def main():
         classes = json.loads((results / "conch_zeroshot" / "classes.json")
                              .read_text(encoding="utf-8"))["classes"]
         ids = [c["id"] for c in classes]
-        text_emb, owner = text_embeddings(model, classes, device)
+        text_emb, owner = text_embeddings(model, classes, device, tokenizer)
         stems, counts, labels = [], [], []
         for h5 in sorted(results.glob("*.h5")):
             stem = h5.stem
             image = None
-            for ext in (".ndpi", ".svs", ".tif", ".tiff"):
-                cand = root / cohort["data_dir"] / (stem + ext)
-                if cand.is_file():
-                    image = cand
+            data_dir = root / cohort["data_dir"]
+            # stems replace spaces with underscores (as the viewer does)
+            for candidate in (stem, stem.replace("_", " ")):
+                for ext in (".ndpi", ".svs", ".tif", ".tiff"):
+                    cand = data_dir / (candidate + ext)
+                    if cand.is_file():
+                        image = cand
+                        break
+                if image:
                     break
             if image is None:
                 print(f"[{rd}] {stem}: no image, skipped", file=sys.stderr)
