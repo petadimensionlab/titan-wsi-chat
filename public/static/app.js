@@ -60,6 +60,10 @@ async function init() {
   if (data.uploads) $('cohortFilter').add(new Option('一時アップロード','一時アップロード'));
   data.cohorts.forEach(c => $('cohortFilter').add(new Option(c,c)));
   $('cohortFilter').onchange = $('search').oninput = renderList;
+  $('slideSel').onchange = async () => {
+    const s = SLIDES.find(item => String(item.id) === $('slideSel').value);
+    if (s) await selectSlide(s);
+  };
   renderList();
   [TISSUE, CONCH] = await Promise.all(['/api/tissue','/api/conch'].map(p => api(p).catch(() => null)));
   applyOverlay();
@@ -120,7 +124,24 @@ function renderList() {
   const q = $('search').value.toLowerCase(), c = $('cohortFilter').value;
   const list = $('slideList');
   list.replaceChildren();
-  for (const s of SLIDES) {
+  const shown = SLIDES.filter(s => !(c && c !== s.cohort) &&
+    (s.name+' '+(s.label||'')).toLowerCase().includes(q));
+  const sel = $('slideSel');
+  if (sel) {
+    sel.replaceChildren();
+    const groups = new Map();
+    for (const s of shown) {
+      if (!groups.has(s.cohort)) groups.set(s.cohort, document.createElement('optgroup'));
+      const g = groups.get(s.cohort);
+      g.label = s.cohort;
+      const opt = new Option(s.name + (s.has_image ? '' : '（結果のみ）'), s.id);
+      g.append(opt);
+    }
+    groups.forEach(g => sel.append(g));
+    sel.value = selected != null ? String(selected.id) : '';
+    if (!shown.length) sel.add(new Option('該当するスライドがありません',''));
+  }
+  for (const s of shown) {
     if ((c && c !== s.cohort) || !(s.name+' '+(s.label||'')).toLowerCase().includes(q)) continue;
     const btn = document.createElement('button');
     btn.className = 'slideItem';
