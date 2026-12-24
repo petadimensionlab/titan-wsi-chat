@@ -30,8 +30,6 @@ async function api(path, body) {
 async function init() {
   clearChat();
   const data = await api('/api/slides');
-  const logout = $('logout');
-  if (logout) logout.hidden = !data.public_demo;
   $('native').closest('details').hidden = !data.native_apps;
   if (data.public_demo) {
     publicModel = data.public_model || '';

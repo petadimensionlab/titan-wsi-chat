@@ -73,7 +73,7 @@ For Linux, see [Docker deployment](LINUX.md#cloudflare-access). For the legacy m
 
 ## 許可する利用者 / Allowed users
 
-利用後はビューアの右上にある「ログアウト」を押してください。Cloudflare Accessのセッションを終了します。
+利用後はビューアの右上にある「ログアウト」を押してください。Cloudflare Accessのセッションを終了します。ボタンが見えない場合は、ビューアと同じホストの `/cdn-cgi/access/logout` を開くとログアウトできます。
 
 Cloudflare Zero Trustの **Access → Applications → 対象アプリ → Policies** で、Allowポリシーの **Include → Emails** に管理者が承認したアドレスを個別に追加します。ドメイン全体やEveryoneの許可は使いません。ログイン方法にOne-time PINを有効にすると、初回の利用者も自分のメールに届くコードでログインできます。
 

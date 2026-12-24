@@ -60,6 +60,20 @@ class ViewerTests(unittest.TestCase):
         with patch.object(self.viewer.access, "host", "viewer.example.org"):
             self.assertEqual(self.client.get("/api/slides").status_code, 403)
 
+    def test_logout_is_rendered_only_for_authenticated_access_page(self):
+        with tempfile.TemporaryDirectory() as folder, patch.object(self.viewer, "STATIC", Path(folder)):
+            (Path(folder) / "index.html").write_text(
+                '<a href="/cdn-cgi/access/logout" data-access-logout hidden>ログアウト</a>', encoding="utf-8")
+            with self.client.get("/") as local:
+                self.assertIn("data-access-logout hidden", local.get_data(as_text=True))
+            with patch.object(self.viewer.access, "host", "viewer.example.org"), \
+                    patch.object(self.viewer.access, "accepts", side_effect=lambda token: token == "test"):
+                self.assertEqual(self.client.get("/").status_code, 403)
+                response = self.client.get("/", headers={"Cf-Access-Jwt-Assertion": "test"})
+                self.assertEqual(response.status_code, 200)
+                self.assertIn("data-access-logout>ログアウト", response.get_data(as_text=True))
+                self.assertNotIn("data-access-logout hidden", response.get_data(as_text=True))
+
     def test_locked_origin(self):
         from access import Access
         with patch.dict(os.environ, TITAN_PUBLIC_HOST="viewer.example.org", TITAN_ACCESS_LOCKED="1"):

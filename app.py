@@ -382,7 +382,15 @@ def rna_page():
 
 @app.get("/")
 def index():
-    return send_from_directory(STATIC, "index.html")
+    if not access.host:
+        return send_from_directory(STATIC, "index.html")
+    try:
+        html = (STATIC / "index.html").read_text(encoding="utf-8")
+    except FileNotFoundError:
+        abort(404)
+    # Cloudflare authentication has already been checked by before_request.
+    html = html.replace("data-access-logout hidden", "data-access-logout", 1)
+    return Response(html, mimetype="text/html")
 
 
 @app.get("/static/<path:name>")
