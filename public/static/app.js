@@ -19,7 +19,12 @@ async function api(path, body) {
     method:'POST', headers:{'Content-Type':'application/json'}, body:JSON.stringify(body)
   } : {});
   const data = await res.json().catch(() => null);
-  if (!res.ok || !data) throw new Error(data?.error || '読み込みに失敗しました。サーバーを確認してください。');
+  if (!res.ok || !data) {
+    const message = data?.error || (res.status === 403 || res.redirected
+      ? 'アクセスを確認できません。ページを再読み込みしてログイン状態を確認してください。'
+      : `サーバーから応答を取得できませんでした（HTTP ${res.status}）。`);
+    throw Object.assign(new Error(message), {status:res.status, code:data?.code});
+  }
   return data;
 }
 async function init() {
@@ -31,13 +36,20 @@ async function init() {
     publicEngine = data.public_engine || '';
     const engine = $('engine');
     engine.value = publicModel ? 'local' : 'offline';
-    engine.disabled = !publicModel;
+    const modeStatus = $('chatModeStatus');
+    if (modeStatus) modeStatus.hidden = false;
+    if (!publicModel) {
+      engine.querySelector('[value="auto"]').hidden = true;
+      engine.querySelector('[value="local"]').hidden = true;
+      if (modeStatus) modeStatus.textContent = 'このサーバーでは記録済みの解析結果を定型回答で確認できます。';
+    }
     if (publicModel) {
       engine.querySelector('[value="auto"]').remove();
       engine.querySelector('[value="local"]').textContent = publicEngine === 'ollama' ? 'Ollama' : 'Strata';
       const fixed = document.createElement('small');
       fixed.textContent = 'サーバー固定モデル · ' + publicModel;
       engine.after(fixed);
+      if (modeStatus) modeStatus.hidden = true;
     }
     $('lookupButton').disabled = true;
     $('preset').parentElement.hidden = $('model').hidden = true;
@@ -46,7 +58,7 @@ async function init() {
     document.querySelectorAll('a[href="/rna"], #research, [data-format="zip"], #art + small, #lookup, #lookup + small, #knowledge h2')
       .forEach(el => el.hidden = true);
     $('lookupStatus').textContent = '知識グラフの検索はローカル専用です。';
-    document.querySelector('header span.rounded-md').textContent = data.has_reference ? '認証済み・合成＋実画像' : '認証済み・合成デモ';
+    document.querySelector('header span.rounded-md').textContent = data.public_data ? '認証済み・研究用' : data.has_reference ? '認証済み・合成＋実画像' : '認証済み・合成デモ';
   }
   SLIDES = data.slides;
   $('uploadPanel').hidden = !data.uploads;
@@ -188,6 +200,7 @@ async function selectSlide(s) {
     if (version !== selectionVersion) return;
     info.reference = !!s.reference;
     current = info;
+    configureCalibration(info);
     window.titanLog?.('slide',{slide:s.id,mode:s.reference?'reference':s.label==='DEMO'?'demo':undefined});
     placeholder.hidden = info.has_image;
     placeholder.textContent = '画像がありません。解析結果とチャットを利用できます。';
@@ -516,7 +529,7 @@ function paint() {
   ctx.strokeStyle = '#006e68';
   ctx.lineWidth = 2;
   if (roi) box(roi);
-  else analysis?.regions?.forEach(r => box(r));
+  if (!roi || analysis?.sampled_roi) analysis?.regions?.forEach(r => box(r));
   ctx.setLineDash([]);
   ctx.fillStyle = '#ffde4b';
   ctx.strokeStyle = '#4b2e10';
@@ -597,10 +610,35 @@ $('referenceROI').onclick = () => {
   paint();
 };
 $('showReference').onchange = paint;
+function configureCalibration(slide) {
+  const panel = $('roiCalibration');
+  if (!panel) return;
+  const axes = slide.mpp_axes ?? [slide.mpp ?? null, slide.mpp ?? null];
+  panel.hidden = !slide.has_image || !axes.includes(null);
+  for (const [i, id] of ['roiMppX','roiMppY'].entries()) {
+    $(id).value = axes[i] ?? '';
+    $(id).readOnly = axes[i] !== null;
+  }
+}
+function calibration() {
+  const panel = $('roiCalibration');
+  if (!panel || panel.hidden) return undefined;
+  const fields = ['roiMppX','roiMppY'].map($);
+  const values = fields.map(field => field.valueAsNumber);
+  const invalid = values.findIndex(v => !(v >= .1 && v <= 1));
+  if (invalid !== -1) {
+    fields[invalid].focus();
+    throw new Error('画素サイズをX・Yとも 0.1〜1.0 µm/px の範囲で入力してください。');
+  }
+  return values;
+}
+function largeSelection(bounds) {
+  return !!bounds && (Math.max(bounds[2], bounds[3]) > 4096 || bounds[2]*bounds[3] > 4194304);
+}
 function controls() {
   $('referenceROI').disabled = !ready || !reference || busy || drawing;
   renderReferenceCounts();
-  research.setSlide(current?.id, analysis?.analysis_id);
+  if (typeof research !== 'undefined') research.setSlide(current?.id, analysis?.analysis_id);
   renderMarkers();
   $('openKnowledge').hidden = !analysis;
   $('candidateCount').textContent = analysis ? '小型濃染核の候補 '+analysis.count+' 個' : '候補探索は未実行です';
@@ -610,11 +648,13 @@ function controls() {
   $('fit').disabled = !ready;
   $('draw').disabled = !ready || busy;
   $('draw').setAttribute('aria-pressed',String(!!drawing));
+  $('draw').textContent = drawing ? '範囲指定を終了' : '範囲を指定';
   overlay.classList.toggle('paint', !!drawing);
   $('run').disabled = !roi || drawing || busy;
+  $('run').textContent = largeSelection(roi) ? '選択範囲をサンプル解析' : '選択範囲を解析';
   $('tumor').disabled = !ready || busy || drawing || !current?.has_h5;
   $('reset').disabled = busy || !(roi || analysis || drawing);
-  $('send').disabled = $('question').disabled = !current || busy || !!drawing;
+  $('send').disabled = $('question').disabled = !current || busy;
   for (const b of $('ideas').children) b.disabled = $('send').disabled;
   $('clear').disabled = busy;
 }
@@ -661,9 +701,11 @@ overlay.onpointerup = e => {
   start = null;
   drawing = false;
   $('notice').textContent = w+' × '+h+' px';
-  if (!w || !h || w*h > 4194304 || Math.max(w,h)>4096) {
+  if (!w || !h) {
     roi = null;
-    $('notice').textContent += '　拡大して再指定してください（最大 4096 px / 辺、合計 4194304 px）。';
+    $('notice').textContent = '画像上をドラッグして、幅と高さのある範囲を指定してください。';
+  } else if (largeSelection(roi)) {
+    $('notice').textContent += '　広い範囲のため、一部を抽出して解析します。全体を解析したい場合は範囲を縮小してください。';
   }
   if (roi) window.titanLog?.('roi',{slide:current.id,mode:'roi',roi});
   controls();
@@ -673,6 +715,9 @@ overlay.onpointercancel = () => { if (drawing) resetAnalysis(); };
 async function analyze(tumor) {
   $('exportStatus').textContent = '';
   const slide = current;
+  let mpp;
+  try { mpp = calibration(); }
+  catch (error) { $('notice').textContent = error.message; return; }
   busy = true;
   if (tumor) roi = null;
   if (analysis || roi) historyLog = [];
@@ -681,11 +726,11 @@ async function analyze(tumor) {
   paint();
   $('notice').textContent = '候補を探索中…';
   try {
-    const data = await api('/api/slide/'+slide.id+'/analyze',tumor ? {mode:'tumor'} : {roi});
+    const data = await api('/api/slide/'+slide.id+'/analyze',tumor ? {mode:'tumor',mpp} : {roi,mpp,sample_large:largeSelection(roi)});
     if (current !== slide) return;
     historyLog = [];
     analysis = data;
-    window.titanLog?.('analyze',{slide:slide.id,mode:data.mode,roi:tumor?undefined:data.regions[0],
+    window.titanLog?.('analyze',{slide:slide.id,mode:data.mode,roi:tumor?undefined:roi,
       candidates:data.count,reference:data.reference_counts?Object.values(data.reference_counts).reduce((a,b)=>a+b,0):undefined,
       inflammatory:data.reference_counts?.inflammatory});
     message('候補探索',data.summary);
@@ -737,21 +782,35 @@ $('compose').onsubmit = async event => {
   if (!question || $('send').disabled) return;
   const slide = current;
   const image_roi = !publicModel && $('vision').checked ? roi : undefined;
+  drawing = false;
+  start = null;
   $('question').value = '';
   busy = true;
   controls();
   message(image_roi ? 'あなた · 選択画像付き' : 'あなた',question,'user');
   const pending = message('TITAN','回答を作成中…');
   try {
-    const data = await api('/api/slide/'+slide.id+'/chat',{
-      message:question,image_roi,history:historyLog.slice(-6),engine:$('engine').value,
-      model:publicModel ? undefined : $('model').value.trim() || undefined,analysis_id:analysis?.analysis_id
-    });
+    const endpoint = '/api/slide/'+slide.id+'/chat';
+    const request = {message:question,image_roi,history:historyLog.slice(-6),engine:$('engine').value,
+      model:publicModel ? undefined : $('model').value.trim() || undefined,analysis_id:analysis?.analysis_id};
+    let expired = false;
+    let data;
+    try {
+      data = await api(endpoint,request);
+    } catch (error) {
+      if (error.code !== 'analysis_expired' || current !== slide) throw error;
+      expired = true;
+      data = await api(endpoint,{...request,analysis_id:undefined,history:[]});
+    }
     if (slide !== current) return;
     pending.remove();
     window.titanLog?.('chat',{slide:slide.id,engine:publicModel && data.engine==='local'?publicEngine:data.engine});
     const localLabel = publicModel ? (publicEngine === 'ollama' ? 'Ollama' : 'Strata') + ' · ' + publicModel : 'ローカル LLM';
     message(data.engine === 'local' ? localLabel : 'オフライン（定型）',data.answer);
+    if (expired) {
+      historyLog = [];
+      message('お知らせ','前回の範囲解析は期限切れのため、保存済みのスライド指標を参照しました。');
+    }
     if (data.warning) message('お知らせ',data.warning);
     historyLog.push({role:'user',content:question},{role:'assistant',content:data.answer.slice(0,2000)});
   } catch (err) {

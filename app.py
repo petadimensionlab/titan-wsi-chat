@@ -40,7 +40,7 @@ import uploads
 import webui
 import reference_samples as samples
 from access import Access
-from analysis import analyze, select_regions
+from analysis import analyze, pixel_sizes, select_regions
 from chat_local import respond, _context
 
 STATIC = Path(__file__).resolve().parent / "dist"
@@ -274,16 +274,27 @@ def load_conch() -> None:
     for cohort in COHORTS:
         rd = Path(cohort["results_dir"]).name
         res_dir = ROOT / cohort["results_dir"] / "conch_zeroshot"
-        npz = CACHE / f"conch_{rd}.npz"
+        basename = f"conch_{rd}.npz"
         cj = res_dir / "classes.json"
-        if cj.exists() and not CONCH["classes"]:
-            CONCH["classes"] = json.loads(cj.read_text(encoding="utf-8"))["classes"]
-        if npz.exists() and cj.exists():
+        if cj.is_file():
             classes = json.loads(cj.read_text(encoding="utf-8"))["classes"]
-            with np.load(npz) as z:
-                ids = [c["id"] for c in classes]
-                if classes == CONCH["classes"] and ("ids" not in z or list(z["ids"]) == ids):
-                    _conch_npz[rd] = dict(stems=z["stems"].tolist(), labels=z["labels"], counts=z["counts"])
+            if not CONCH["classes"]:
+                CONCH["classes"] = classes
+            if classes == CONCH["classes"]:
+                for npz in dict.fromkeys((res_dir / basename, res_dir.parent / basename,
+                                           ROOT / ".viewer_cache" / basename, CACHE / basename)):
+                    if not npz.is_file():
+                        continue
+                    try:
+                        with np.load(npz, allow_pickle=False) as z:
+                            ids = [c["id"] for c in classes]
+                            if "ids" in z and list(z["ids"]) != ids:
+                                continue
+                            candidate = dict(stems=z["stems"].tolist(), labels=z["labels"], counts=z["counts"])
+                        _conch_npz[rd] = candidate
+                        break
+                    except (OSError, KeyError, ValueError):
+                        continue
         mcsv = res_dir / "slide_metrics.csv"
         if mcsv.exists():
             with mcsv.open(newline="", encoding="utf-8") as f:
@@ -391,6 +402,7 @@ def api_slides():
         {
             "has_reference": bool(REFERENCES),
             "public_demo": bool(access.host),
+            "public_data": bool(access.host and not DEMO and os.getenv("TITAN_PUBLIC_DATA") == "1"),
             "public_model": public_model(),
             "public_engine": PUBLIC_ENGINE if public_model() else None,
             "native_apps": sys.platform == "darwin" and not access.host,
@@ -476,8 +488,9 @@ def api_slide(sid: int):
             }
             for i in range(n_levels)
         ]
-        mpp = s.properties.get(openslide.PROPERTY_NAME_MPP_X)
-        info["mpp"] = float(mpp) if mpp else None
+        info["mpp_axes"] = pixel_sizes(s.properties)
+        info["mpp"] = info["mpp_axes"][0]
+    info["has_conch_cache"] = conch_slide_labels(rec) is not None
     info.update(metrics(rec))
     return jsonify(info)
 
@@ -498,28 +511,42 @@ def metrics(rec):
 webui.install(app, SLIDES, metrics, access.host)
 
 
-def tumor_patches(rec):
-    missing = "CONCH 分類キャッシュと同じ座標順の H5 が必要です。手動で範囲を指定できます。"
-    if not rec["h5"]:
-        raise ValueError(missing)
+def conch_slide_labels(rec):
+    if not rec.get("h5"):
+        return None
     d = _conch_npz.get(Path(rec["h5"]).parent.name)
-    if not d or rec["key"] not in d["stems"]:
-        raise ValueError(missing)
+    if not d or not isinstance(d["stems"], list) or d["stems"].count(rec["key"]) != 1:
+        return None
     idx = d["stems"].index(rec["key"])
-    counts = d["counts"]
-    if (len(counts) != len(d["stems"]) or counts.dtype.kind not in "iu"
-            or np.any(counts < 0) or counts.sum() != len(d["labels"])):
-        raise ValueError(missing)
+    counts, labels = d["counts"], d["labels"]
+    if (counts.shape != (len(d["stems"]),) or counts.dtype.kind not in "iu"
+            or np.any(counts < 0) or labels.ndim != 1 or counts.sum() != len(labels)):
+        return None
     start = int(counts[:idx].sum())
-    labels = d["labels"][start:start + int(counts[idx])]
-    classes = CONCH["classes"]
+    selection = labels[start:start + int(counts[idx])]
+    if (selection.dtype.kind not in "iu" or
+            np.any(selection < 0) or np.any(selection >= len(CONCH["classes"]))):
+        return None
+    return selection
+
+
+def h5_coordinates(rec):
     with h5py.File(ROOT / rec["h5"], "r") as f:
         coords = f["coords"][:]
         size = f["coords"].attrs.get("patch_size_level0", 512)
-    if (labels.shape != (len(coords),) or labels.dtype.kind not in "iu"
-            or np.any(labels < 0) or np.any(labels >= len(classes))):
-        raise ValueError(missing)
-    tumor = [i for i, c in enumerate(classes) if c["id"] in ("LUAD", "LUSC")]
+    if coords.ndim != 2 or coords.shape[1] != 2 or coords.dtype.kind not in "iu":
+        raise ValueError("H5 の coords が整数の [x, y] 座標ではありません。")
+    return coords, size
+
+
+def tumor_patches(rec):
+    labels = conch_slide_labels(rec)
+    if labels is None:
+        raise ValueError("このスライドの CONCH 分類キャッシュを読み込めません。手動で範囲を指定できます。")
+    coords, size = h5_coordinates(rec)
+    if len(labels) != len(coords):
+        raise ValueError("CONCH 分類と H5 の座標数が一致しません。元の H5 とキャッシュの組み合わせを確認してください。")
+    tumor = [i for i, c in enumerate(CONCH["classes"]) if c["id"] in ("LUAD", "LUSC")]
     selected = coords[np.isin(labels, tumor)]
     if not len(selected):
         raise ValueError("LUAD・LUSC の推定腫瘍パッチがありません。")
@@ -601,6 +628,7 @@ def research(sid, kind=None):
     if not isinstance(data, dict):
         return jsonify(error="JSON object required"), 400
     use_colab = data.get("video_backend") == "colab"
+    is_chat = request.path.endswith("/chat")
     if use_colab and (access.host or kind != "mp4"
                       or request.origin != request.host_url.rstrip("/")):
         return jsonify(error="Colab 動画はローカル画面から実行してください。"), 403
@@ -609,19 +637,19 @@ def research(sid, kind=None):
     try:
         if access.host:
             if (kind == "zip" or data.get("caption") or data.get("open_in")
-                    or "image_roi" in data or (data.get("engine") == "local" and not public_model())):
+                    or "image_roi" in data):
                 return jsonify(error="この機能はローカル専用です。"), 403
-            if request.path.endswith("/chat"):
+            if is_chat:
                 data["model"] = public_model()
                 data["engine"] = "local" if data["model"] and data.get("engine") != "offline" else "offline"
-        if kind or request.path.endswith("/chat"):
+        if kind or is_chat:
             token = data.get("analysis_id")
             result = None
             if token is not None:
                 with _recent_lock:
                     result = _recent.get((sid, token)) if isinstance(token, str) else None
                 if not result:
-                    return jsonify(error="解析結果の有効期限が切れました。再解析してください。"), 409
+                    return jsonify(error="範囲解析の結果が期限切れです。「解除」で範囲解析を外すか、再解析してからお試しください。", code="analysis_expired"), 409
             if kind in ("svg","zip"):
                 svg = graphical.diagram({**rec, **metrics(rec)}, result, is_synthetic, data.get("caption") is True)
                 output = graphical.package(svg) if kind == "zip" else svg.encode()
@@ -654,14 +682,18 @@ def research(sid, kind=None):
                     return jsonify(respond({**rec, **metrics(rec)}, data, result))
                 finally:
                     _public_generation.release()
-            return jsonify(respond({**rec, **metrics(rec)}, data, result, image_url))
+            reply = respond({**rec, **metrics(rec)}, data, result, image_url)
+            if access.host and not data["model"]:
+                reply["warning"] = "公開サーバーに Ollama モデルが設定されていないため、定型回答を表示します。"
+            return jsonify(reply)
 
         if not rec["has_image"]:
             raise ValueError("画像がありません。解析には元の WSI が必要です。")
         if data.get("mode") == "tumor" and "roi" not in data:
-            result = analyze(get_slide(sid), tumor_patches=tumor_patches(rec))
+            result = analyze(get_slide(sid), tumor_patches=tumor_patches(rec), calibration=data.get("mpp"))
         elif data.get("mode", "roi") == "roi" and data.get("roi") is not None:
-            result = analyze(get_slide(sid), roi=data["roi"])
+            result = analyze(get_slide(sid), roi=data["roi"], calibration=data.get("mpp"),
+                             sample_large=data.get("sample_large") is True)
         else:
             raise ValueError("矩形か推定腫瘍パッチを選択してください。")
         if rec.get("reference"):
@@ -698,6 +730,21 @@ def api_patches(sid: int):
     if not rec["has_h5"]:
         return jsonify({"coords": [], "colors": [], "patch_size": 0})
 
+    mode = request.args.get("mode", "pca")
+    if mode == "conch":
+        labels = conch_slide_labels(rec)
+        if labels is None:
+            return jsonify(coords=[], colors=[], patch_size=0, note="CONCH 分類キャッシュがありません。")
+        try:
+            coords, size = h5_coordinates(rec)
+        except (OSError, ValueError, KeyError):
+            return jsonify(coords=[], colors=[], patch_size=0, note="H5 座標を読み込めません。")
+        if len(labels) != len(coords):
+            return jsonify(coords=[], colors=[], patch_size=0, note="CONCH 分類と H5 の座標数が一致しません。")
+        palette = np.asarray([c["color"] for c in CONCH["classes"]], dtype=np.uint8)
+        return jsonify(coords=coords.tolist(), colors=palette[labels].tolist(), patch_size=int(size),
+                       counts=np.bincount(labels.astype(np.intp), minlength=len(palette)).tolist())
+
     h5p = ROOT / rec["h5"]
     tag = hashlib.md5(f"{h5p}:{h5p.stat().st_mtime_ns}".encode()).hexdigest()
     npz = CACHE / f"{tag}.npz"
@@ -708,12 +755,11 @@ def api_patches(sid: int):
         with h5py.File(h5p, "r") as f:
             coords = f["coords"][:].astype(np.int64)
             psize = int(f["coords"].attrs.get("patch_size_level0", 512))
-            feats = np.asarray(f["features"][:], dtype=np.float32)
-        colors = _pca_colors(feats)
+            feats = np.asarray(f["features"][:], dtype=np.float32) if "features" in f else None
+        colors = _pca_colors(feats) if feats is not None else np.full((len(coords), 3), 128, dtype=np.uint8)
         CACHE.mkdir(exist_ok=True)
         np.savez_compressed(npz, coords=coords, colors=colors, psize=psize)
 
-    mode = request.args.get("mode", "pca")
     if mode == "cluster":
         tc = CACHE / "tissue_clusters.npz"
         if not tc.exists() or rec["cohort"] != TISSUE_COHORT["name"]:
@@ -731,26 +777,6 @@ def api_patches(sid: int):
             return jsonify({"coords": [], "colors": [], "patch_size": 0,
                             "note": "組織クラスタ解析は 別のデータ の patch 構成で実行済みのため、このビューワ行では色分けできません"})
         colors = palette[ids]
-    elif mode == "conch":
-        rd = Path(rec["h5"]).parent.name
-        if rd not in _conch_npz:
-            return jsonify({"coords": [], "colors": [], "patch_size": 0,
-                            "note": "CONCH zero-shot が未実行です (conch_zeroshot.py)"})
-        d = _conch_npz[rd]
-        if rec["key"] not in d["stems"]:
-            return jsonify({"coords": [], "colors": [], "patch_size": 0,
-                            "note": "このスライドは CONCH 解析の対象外です"})
-        i = d["stems"].index(rec["key"])
-        ids = d["labels"][int(d["counts"][:i].sum()): int(d["counts"][:i + 1].sum())]
-        palette = np.array([c["color"] for c in CONCH["classes"]], dtype=np.uint8)
-        if len(ids) != len(coords):
-            return jsonify({"coords": [], "colors": [], "patch_size": 0,
-                            "note": "CONCH 解析の patch 構成がこのビューワ行と一致しません"})
-        colors = palette[ids]
-        out_counts = [int((ids == k).sum()) for k in range(len(CONCH["classes"]))]
-        result = {"patch_size": psize, "coords": coords.tolist(),
-                  "colors": colors.tolist(), "counts": out_counts}
-        return jsonify(result)
     return jsonify(
         {
             "patch_size": psize,

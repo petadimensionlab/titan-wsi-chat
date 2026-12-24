@@ -15,7 +15,7 @@ def _integer(n):
     return isinstance(n, Integral) and not isinstance(n, bool)
 
 
-def select_regions(dimensions, roi, tumor_patches):
+def select_regions(dimensions, roi, tumor_patches, *, sample_large=False):
     width, height = dimensions
     if (roi is None) == (tumor_patches is None):
         raise ValueError("矩形または腫瘍パッチを一方だけ指定してください。")
@@ -26,6 +26,12 @@ def select_regions(dimensions, roi, tumor_patches):
         if min(x, y) < 0 or min(w, h) < 1 or x + w > width or y + h > height:
             raise ValueError("矩形全体が画像内に収まるように指定してください。")
         if max(w, h) > 4096 or w * h > MAX_PIXELS:
+            if sample_large:
+                tile_w, tile_h = min(w, 512), min(h, 512)
+                nx, ny = min(4, w // tile_w), min(4, h // tile_h)
+                return [[x + (2*i+1)*w//(2*nx) - tile_w//2,
+                         y + (2*j+1)*h//(2*ny) - tile_h//2, tile_w, tile_h]
+                        for j in range(ny) for i in range(nx)], None
             raise ValueError("領域を縮小してください。各辺 4096 px 以下、面積 4,194,304 px 以下です。")
         return [[x, y, w, h]], None
 
@@ -75,15 +81,31 @@ def _candidates(image, mx, my):
         yield sx.start + int(round(xs.mean())), sy.start + int(round(ys.mean()))
 
 
-def analyze(slide, roi=None, tumor_patches=None):
-    """Screen a level-0 rectangle or (Nx2 level-0 origins, square side in px)."""
-    regions, total = select_regions(slide.dimensions, roi, tumor_patches)
-    try:
-        mx, my = (float(slide.properties["openslide.mpp-" + axis]) for axis in "xy")
-        if not (0.1 <= mx <= 1 and 0.1 <= my <= 1):
-            raise ValueError
-    except (KeyError, ValueError, TypeError, OverflowError):
-        raise ValueError("解析には X・Y 両方向の解像度情報（0.1〜1.0 µm/px）が必要です。") from None
+def pixel_sizes(properties):
+    result = []
+    for axis in "xy":
+        try:
+            value = float(properties.get("openslide.mpp-" + axis))
+        except (ValueError, TypeError, OverflowError):
+            value = None
+        result.append(value if value is not None and 0.1 <= value <= 1 else None)
+    return result
+
+
+def analyze(slide, roi=None, tumor_patches=None, *, calibration=None, sample_large=False):
+    """Screen a level-0 rectangle or tumor patches with physical calibration."""
+    regions, total = select_regions(slide.dimensions, roi, tumor_patches, sample_large=sample_large)
+    sizes = pixel_sizes(slide.properties)
+    if calibration is not None:
+        if (not isinstance(calibration, list) or len(calibration) != 2 or
+                any(type(value) not in (int, float) or not 0.1 <= value <= 1 for value in calibration)):
+            raise ValueError("X・Y の画素サイズを 0.1〜1.0 µm/px の範囲で入力してください。")
+    used_calibration = None in sizes and calibration is not None
+    if used_calibration:
+        sizes = [known if known is not None else supplied for known, supplied in zip(sizes, calibration)]
+    if None in sizes:
+        raise ValueError("解析には X・Y 両方向の画素サイズ（0.1〜1.0 µm/px）が必要です。画像の校正値をご確認ください。")
+    mx, my = sizes
 
     points = []
     pixels = 0
@@ -93,8 +115,11 @@ def analyze(slide, roi=None, tumor_patches=None):
         pixels += w * h
     area = pixels * mx * my / 1_000_000
     density = len(points) / area
-    sampled = total is not None and len(regions) < total
+    sampled_roi = roi is not None and sum(w * h for _, _, w, h in regions) < roi[2] * roi[3]
+    sampled = sampled_roi or (total is not None and len(regions) < total)
     scope = "手動指定範囲"
+    if sampled_roi:
+        scope = f"指定範囲から抽出した {len(regions)} 区画"
     if total is not None:
         scope = f"推定腫瘍パッチ {total} 枚中 {len(regions)} 枚"
         if sampled:
@@ -104,6 +129,10 @@ def analyze(slide, roi=None, tumor_patches=None):
         f"背景を含む解析面積 {area:.4g} mm²、密度 {density:,.1f} 個/mm²。"
         "染色や領域の境界により過検出・見落としがあります。免疫細胞の同定や浸潤の判定はできません。"
     )
+    if sampled_roi:
+        summary += " 候補数と密度は抽出した区画の集計で、選択範囲全体の値ではありません。"
+    if used_calibration:
+        summary += " 不足していた画素サイズには入力した校正値を使用しました。"
     return dict(mode="roi" if total is None else "tumor", points=points, count=len(points),
                 area_mm2=area, density=density, summary=summary, mpp=[mx, my],
-                regions=regions, total_patches=total, sampled=sampled)
+                regions=regions, total_patches=total, sampled=sampled, sampled_roi=sampled_roi)

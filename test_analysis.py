@@ -48,6 +48,23 @@ class AnalysisTests(unittest.TestCase):
         self.assertEqual(result["regions"][0], [64, 0, 64, 64])
         self.assertEqual(result["regions"][-1], [4032, 0, 64, 64])
 
+    def test_missing_axis_uses_explicit_calibration(self):
+        slide = Slide()
+        del slide.properties["openslide.mpp-y"]
+        result = analyze(slide, [70, 20, 100, 80], calibration=[0.2, 0.5])
+        self.assertEqual(result["mpp"], [0.5, 0.5])
+        self.assertIn("校正値", result["summary"])
+
+    def test_large_roi_samples_only_inside_selection(self):
+        slide = Slide()
+        result = analyze(slide, [100, 100, 4700, 4700], sample_large=True)
+        self.assertTrue(result["sampled_roi"])
+        self.assertEqual(len(result["regions"]), 16)
+        for x, y, w, h in result["regions"]:
+            self.assertGreaterEqual(min(x, y), 100)
+            self.assertLessEqual(max(x + w, y + h), 4800)
+        self.assertIn("選択範囲全体の値ではありません", result["summary"])
+
     def test_invalid(self):
         slide = Slide()
         for roi in (None, [], [1, 2, 0, 1], [False, 0, 2, 2], [1.1, 1, 1, 1],

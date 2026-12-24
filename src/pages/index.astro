@@ -86,6 +86,11 @@ import '../style.css';
         <button id="reset" disabled>解除</button>
       </div>
       <button id="openKnowledge" hidden>免疫知識を調べる →</button>
+      <div id="roiCalibration" class="flex flex-wrap gap-2" hidden>
+        <small class="w-full">メタデータに画素サイズがない場合は、スキャナーで確認した校正値を入力してください。</small>
+        <label>X（µm/px） <input id="roiMppX" type="number" min="0.1" max="1" step="any" class="w-24"></label>
+        <label>Y（µm/px） <input id="roiMppY" type="number" min="0.1" max="1" step="any" class="w-24"></label>
+      </div>
       <div id="notice" role="status">腫瘍を囲むか、CONCH 推定腫瘍パッチを使用します。</div>
       <small>小型濃染核を目印にします。公開データ PanNuke の肺80枚では、候補110個のうち炎症性核と一致したのは18個です。免疫細胞の同定や浸潤の確定はできません。</small>
     </section>
@@ -154,6 +159,7 @@ import '../style.css';
         </select>
         <input id="model" placeholder="既定のモデル" aria-label="モデル名（任意）" maxlength="100" spellcheck="false">
       </div>
+      <small id="chatModeStatus" role="status" hidden></small>
       <Models />
       <div id="messages" role="log"></div>
       <div class="flex flex-wrap items-center gap-2 row" id="ideas">

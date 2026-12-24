@@ -78,7 +78,7 @@ class ViewerTests(unittest.TestCase):
                 patch.object(self.viewer.access, "host", public), \
                 patch.object(self.viewer.access, "accepts", return_value=True):
             self.assertTrue(self.client.get("/api/slides", headers=headers).json["public_demo"])
-            for route, data in [("knowledge", {}), ("slide/0/chat", {"engine": "local"}),
+            for route, data in [("knowledge", {}), ("slide/0/chat", {"image_roi": [0, 0, 80, 80]}),
                                 ("slide/0/export/zip", {}), ("slide/0/export/svg", {"caption": True}),
                                 ("slide/0/export/xlsx", {"open_in": "GridCraft"})]:
                 r = self.client.post("/api/" + route, json=data, headers=headers)
@@ -87,6 +87,22 @@ class ViewerTests(unittest.TestCase):
             self.assertEqual(self.client.post(url, json={"message": "summary"}).status_code, 403)
             r = self.client.post(url, json={"message": "summary"}, headers=headers)
             self.assertEqual(r.json["engine"], "offline")
+            r = self.client.post(url, json={"message": "summary", "engine": "local"}, headers=headers)
+            self.assertEqual(r.status_code, 200)
+            self.assertEqual(r.json["engine"], "offline")
+
+    def test_conch_from_read_only_research_cache(self):
+        original = self.viewer.ROOT / ".viewer_cache" / "conch_results.npz"
+        self.assertTrue(original.is_file())
+        with tempfile.TemporaryDirectory() as tmp, patch.object(self.viewer, "CACHE", Path(tmp)), \
+                patch.object(self.viewer, "_conch_npz", {}):
+            self.viewer.load_conch()
+            api = "/api/slide/0"
+            self.assertTrue(self.client.get(api).json["has_conch_cache"])
+            self.assertEqual(self.client.get(api + "/patches?mode=conch").json["counts"], [8, 16])
+            result = self.client.post(api + "/analyze", json={"mode":"tumor"})
+            self.assertEqual(result.status_code, 200)
+            self.assertEqual(result.json["mode"], "tumor")
 
     def test_temporary_upload_is_private_and_can_be_removed(self):
         from PIL import Image

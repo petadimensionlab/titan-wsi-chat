@@ -36,8 +36,8 @@ cloudflared tunnel route dns titan-viewer viewer.example.org
 cloudflared tunnel --config ~/.cloudflared/titan.yml run titan-viewer
 ```
 
-研究フォルダの TITAN 結果を Access 経由で公開する場合、`--demo` の代わりに `--data /absolute/path/to/research-root` を付けます。アプリ側は `TITAN_PUBLIC_DATA=1` の時だけ Access 検証下でローカル cohort を読みます。Access の Allow 対象とメール許可リスト（`TITAN_ACCESS_EMAILS_FILE`）を先に確認してください。
-To serve research results behind Access, pass `--data /absolute/path/to/research-root` instead of `--demo`. The app loads local cohorts in public mode only with `TITAN_PUBLIC_DATA=1` and Access verification. Confirm the Access allow list and `TITAN_ACCESS_EMAILS_FILE` first.
+研究フォルダの TITAN 結果を Access 経由で公開する場合、Mac版の `connect` に `--data /absolute/path/to/research-root` を付けます。アプリ側は `TITAN_PUBLIC_DATA=1` の時だけ Access 検証下でローカル cohort を読みます。Access の Allow 対象とメール許可リスト（`TITAN_ACCESS_EMAILS_FILE`）を先に確認してください。
+To serve research results behind Access, pass `--data /absolute/path/to/research-root` to the macOS `connect` helper. The app loads local cohorts in public mode only with `TITAN_PUBLIC_DATA=1` and Access verification. Confirm the Access allow list and `TITAN_ACCESS_EMAILS_FILE` first.
 
 ローカルに戻すにはトンネルとサーバーを停止し、環境変数を解除して再起動します。To return to local mode stop both processes, unset all three variables and restart.
 
@@ -67,7 +67,7 @@ The Mac must stay logged in, awake and connected. Re-run connect after moving th
 
 ## Ollama をサーバー側で呼び出す / Server-side Ollama
 
-Linuxは [Docker Compose の Cloudflare 手順](LINUX.md#cloudflare-access) を使用します。macOSの既存環境では connect コマンドに `--ollama MODEL` を追加します。先にローカルOllamaにモデルを取得します。公開用ビューアは同じホスト内のOllamaを使用し、サーバーで指定したモデルでテキストのみ受け付けます。ブラウザーにはOllamaを公開しません。Strataを使用する既存手順には `--strata MODEL` も残しています。
+Linuxは [Docker Compose の Cloudflare 手順](LINUX.md#cloudflare-access) を使用します。macOSの既存環境では connect コマンドに `--ollama MODEL` を追加します。先にローカルOllamaにモデルを取得します。公開用ビューアは同じホスト内のOllamaを使用し、サーバーで指定したモデルでテキストのみ受け付けます。公開サーバーでモデルの指定がない場合は、チャット欄から記録済み指標の定型回答を利用できます。ブラウザーにはOllamaを公開しません。Strataを使用する既存手順には `--strata MODEL` も残しています。
 
 For Linux, see [Docker deployment](LINUX.md#cloudflare-access). For the legacy macOS helper, append `--ollama MODEL` to `connect`. Pull the local model first. Access authenticates the viewer, which sends text to the fixed model. Keep Ollama off the public network.
 
