@@ -189,6 +189,27 @@ class ViewerTests(unittest.TestCase):
         finally:
             invalid.unlink()
 
+    def test_conch_cache_added_after_start_is_available_on_slide_reopen(self):
+        import shutil
+        from collections import OrderedDict
+
+        filename = "conch_results.npz"
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            generate(root)
+            cache = root / ".viewer_cache" / filename
+            saved = root / filename
+            cache.rename(saved)
+            with patch.object(self.viewer, "ROOT", root), patch.object(self.viewer, "CACHE", root / "runtime"), \
+                    patch.object(self.viewer, "_slide_cache", OrderedDict()), \
+                    patch.object(self.viewer, "_conch_npz", {}), patch.object(self.viewer, "_conch_signatures", {}), \
+                    patch.object(self.viewer, "_conch_errors", {}):
+                url = "/api/slide/0/patches?mode=conch"
+                self.assertIn("見つかりません", self.client.get(url).json["note"])
+                shutil.copyfile(saved, cache)
+                self.assertTrue(self.client.get("/api/slide/0").json["conch_analysis"])
+                self.assertEqual(self.client.get(url).json["counts"], [8, 16])
+
     def test_temporary_upload_is_private_and_can_be_removed(self):
         from PIL import Image
         import io

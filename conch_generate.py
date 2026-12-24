@@ -13,8 +13,10 @@ Usage (conch-env venv, which carries torch + conch):
 
 import argparse
 import json
+import os
 import sys
 from pathlib import Path
+from uuid import uuid4
 
 import h5py
 import numpy as np
@@ -58,11 +60,11 @@ def main():
     ap.add_argument("--weights", default="hf_hub:MahmoodLab/conch")
     ap.add_argument("--hf-token", default=None)
     ap.add_argument("--cache", type=Path, default=None,
-                    help="cache dir (default: <repo>/.viewer_cache)")
+                    help="cache dir (default: <root>/.viewer_cache)")
     args = ap.parse_args()
 
     root = args.root.expanduser().resolve()
-    cache = (args.cache or Path(__file__).resolve().parent / ".viewer_cache")
+    cache = (args.cache or root / ".viewer_cache").expanduser()
     cache.mkdir(parents=True, exist_ok=True)
     device = "mps" if torch.backends.mps.is_available() else "cpu"
     model, preprocess = create_model_from_pretrained(
@@ -129,13 +131,16 @@ def main():
             print(f"[{rd}] nothing generated", file=sys.stderr)
             continue
         target = cache / f"conch_{rd}.npz"
-        np.savez_compressed(
-            target,
-            stems=np.array(stems, dtype="<U256"),
-            counts=np.array(counts, dtype=np.int64),
-            labels=np.concatenate(labels),
-            ids=np.array(ids, dtype="<U32"),
-        )
+        temporary = cache / f".{target.name}.{uuid4().hex}.tmp"
+        try:
+            with temporary.open("xb") as output:
+                np.savez_compressed(
+                    output, stems=np.array(stems), counts=np.array(counts, dtype=np.int64),
+                    labels=np.concatenate(labels), ids=np.array(ids),
+                )
+            os.replace(temporary, target)
+        finally:
+            temporary.unlink(missing_ok=True)
         print(f"[{rd}] wrote {target} ({len(stems)} slides)")
 
 

@@ -97,9 +97,9 @@ Docker 版は `TITAN_DATA_DIR=/absolute/path/to/research-root docker compose -f 
 
 キーは拡張子を除き空白をアンダースコアに変えた名前です。画像のみ、集計のみでも利用できます。複数コホートではルート直下の cohorts.json に `[{"name":"Study","data_dir":"data/Study","results_dir":"results/Study_TITAN"}]` の形式で指定します。結果フォルダ末尾名は重複を避け、CONCH キャッシュ名は conch_Study_TITAN.npz のように変更します。分類順と H5 座標順は必ず照合してください。組織クラスタは最初の該当コホートのみ対応します。サムネイルや特徴量キャッシュも機密データとして保護してください。
 
-「CONCH 腫瘍を解析」には各パッチの分類が入った NPZ が必要です。TITAN の H5 は座標、CONCH の `slide_metrics.csv` はスライド単位の集計を提供します。NPZ がない場合は解析元から同じ H5 に対応するキャッシュをサーバーの研究フォルダへ戻し、ビューアを再起動します。画面にキャッシュ、H5、ファイル名の照合に関する状態を表示します。CONCH が利用できないスライドも、画像があれば手動の範囲解析を選べます。
+「CONCH 腫瘍を解析」には各パッチの分類が入った NPZ が必要です。TITAN の H5 は座標、CONCH の `slide_metrics.csv` はスライド単位の集計を提供します。 `conch_generate.py` は既定で `--root` に指定した研究ルートの `.viewer_cache` に書き出します。以前リポジトリ内の `.viewer_cache` に作成した NPZ は、同じ研究データに対応することを確認し、稼働サーバーの研究ルートにある `.viewer_cache` に配置します。ファイルは Git の外に置いてください。配置後にスライドを開き直し、「パッチ」の色分けで「CONCH zero-shot」を選びます。CONCH が利用できないスライドも、画像があれば手動の範囲解析を選べます。
 
-CONCH tumor-region analysis requires a patch-level NPZ aligned with the existing H5 coordinates. Restore the matching cache from the original analysis and restart the viewer. The slide-level CSV remains available for summaries and manual ROI analysis remains available for slides with an image.
+CONCH tumor-region analysis requires a patch-level NPZ aligned with the existing H5 coordinates. The generator saves to `.viewer_cache` under the research root. Copy older caches from the repository's cache directory to the matching research root on the server. Reopen the slide and select CONCH zero-shot in the patch overlay menu. The slide-level CSV remains available for summaries and manual ROI analysis remains available for slides with an image.
 
 ### Open WebUI（任意 / optional）
 

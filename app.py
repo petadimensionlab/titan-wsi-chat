@@ -271,6 +271,8 @@ CONCH: dict = {"classes": []}
 _conch_npz: dict = {}        # results_dir 名 -> {stems, labels, counts}
 _conch_metrics: dict = {}    # results_dir 名 -> {stem: csv row}
 _conch_errors: dict = {}
+_conch_signatures: dict = {}
+_conch_lock = threading.Lock()
 
 
 def read_conch_cache(path, ids):
@@ -286,7 +288,12 @@ def read_conch_cache(path, ids):
         return dict(stems=stems.tolist(), labels=labels, counts=counts)
 
 
-def load_conch() -> None:
+def load_conch(*, changed_only=False) -> None:
+    with _conch_lock:
+        _load_conch(changed_only)
+
+
+def _load_conch(changed_only):
     for cohort in COHORTS:
         rd = Path(cohort["results_dir"]).name
         res_dir = ROOT / cohort["results_dir"] / "conch_zeroshot"
@@ -294,7 +301,19 @@ def load_conch() -> None:
         cj = res_dir / "classes.json"
         paths = dict.fromkeys((res_dir / basename, res_dir.parent / basename,
                                ROOT / ".viewer_cache" / basename, CACHE / basename))
-        candidates = [path for path in paths if path.is_file()]
+        mcsv = res_dir / "slide_metrics.csv"
+        signatures = {}
+        for path in (cj, mcsv, *paths):
+            try:
+                stat = path.stat()
+                signatures[path] = (stat.st_ino, stat.st_size, stat.st_mtime_ns)
+            except OSError:
+                continue
+        if changed_only and _conch_signatures.get(rd) == signatures:
+            continue
+        _conch_signatures[rd] = signatures
+        candidates = [path for path in paths if path in signatures]
+        cache = None
         try:
             classes = json.loads(cj.read_text(encoding="utf-8"))["classes"]
             ids = [c["id"] for c in classes]
@@ -313,15 +332,23 @@ def load_conch() -> None:
                 _conch_errors[rd] = "CONCH のパッチ分類キャッシュ（NPZ）の形式や分類 ID が一致しません。"
                 for npz in candidates:
                     try:
-                        _conch_npz[rd] = read_conch_cache(npz, ids)
+                        cache = read_conch_cache(npz, ids)
                     except (OSError, KeyError, ValueError, TypeError, BadZipFile):
                         continue
                     _conch_errors.pop(rd, None)
                     break
-        mcsv = res_dir / "slide_metrics.csv"
-        if mcsv.exists():
-            with mcsv.open(newline="", encoding="utf-8") as f:
-                _conch_metrics[rd] = {r["stem"]: r for r in csv.DictReader(f)}
+        if cache is None:
+            _conch_npz.pop(rd, None)
+        else:
+            _conch_npz[rd] = cache
+        rows = {}
+        if mcsv in signatures:
+            try:
+                with mcsv.open(newline="", encoding="utf-8") as f:
+                    rows = {r["stem"]: r for r in csv.DictReader(f)}
+            except (OSError, KeyError, UnicodeError, csv.Error):
+                pass
+        _conch_metrics[rd] = rows
 
 
 load_conch()
@@ -553,6 +580,7 @@ webui.install(app, SLIDES, metrics, access.host)
 def conch_slide_labels(rec):
     if not rec.get("h5"):
         raise ValueError("このスライドのパッチ座標 H5 が見つかりません。")
+    load_conch(changed_only=True)
     rd = Path(rec["h5"]).parent.name
     d = _conch_npz.get(rd)
     if not d:
@@ -836,6 +864,7 @@ def api_tissue():
 
 @app.get("/api/conch")
 def api_conch():
+    load_conch(changed_only=True)
     return jsonify(CONCH)
 
 
