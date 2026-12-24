@@ -14,6 +14,9 @@ h2 { font-size:14px }
 small,.muted { font-size:12px; color:var(--muted); font-weight:400 }
 a { color:var(--accent) }
 header a { margin-left:auto; color:white; text-decoration:none }
+#logout { flex-shrink:0; padding:6px 11px; border:1px solid #94a3b8; border-radius:7px; font-size:13px; white-space:nowrap }
+#logout:hover { background:#334155 }
+#logout:focus-visible { outline:2px solid #7ce7cf; outline-offset:2px }
 main { display:grid; grid-template-columns:clamp(210px,19vw,320px) minmax(0,1fr) clamp(324px,28vw,445px); height:calc(100dvh - 58px); min-height:550px }
 #viewerWrap,#chat { display:flex; flex-direction:column; min-height:0; min-width:0 }
 #sidebar { border-right:1px solid var(--line) }

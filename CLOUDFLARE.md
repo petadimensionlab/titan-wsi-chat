@@ -73,6 +73,8 @@ For Linux, see [Docker deployment](LINUX.md#cloudflare-access). For the legacy m
 
 ## 許可する利用者 / Allowed users
 
+利用後はビューアの右上にある「ログアウト」を押してください。Cloudflare Accessのセッションを終了します。
+
 Cloudflare Zero Trustの **Access → Applications → 対象アプリ → Policies** で、Allowポリシーの **Include → Emails** に管理者が承認したアドレスを個別に追加します。ドメイン全体やEveryoneの許可は使いません。ログイン方法にOne-time PINを有効にすると、初回の利用者も自分のメールに届くコードでログインできます。
 
 利用者が自分でパスワードを設定する構成では、Cloudflare Accessにメール確認付きのOIDC IDプロバイダーを接続し、IDプロバイダーで登録とパスワード再設定を管理します。Access側のメール許可リストはその場合も適用します。

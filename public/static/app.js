@@ -30,6 +30,8 @@ async function api(path, body) {
 async function init() {
   clearChat();
   const data = await api('/api/slides');
+  const logout = $('logout');
+  if (logout) logout.hidden = !data.public_demo;
   $('native').closest('details').hidden = !data.native_apps;
   if (data.public_demo) {
     publicModel = data.public_model || '';
@@ -62,7 +64,6 @@ async function init() {
   }
   SLIDES = data.slides;
   $('uploadPanel').hidden = !data.uploads;
-  $('logout').hidden = !data.public_demo;
   if (data.uploads) configureUpload(data.upload_limit_mb);
   if (data.has_atlas) loadAtlas();
   $('summaryLink').hidden = !data.has_summary;
