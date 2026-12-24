@@ -94,15 +94,13 @@ def main():
             stem = h5.stem
             image = None
             data_dir = root / cohort["data_dir"]
-            # stems replace spaces with underscores (as the viewer does)
-            for candidate in (stem, stem.replace("_", " ")):
-                for ext in (".ndpi", ".svs", ".tif", ".tiff"):
-                    cand = data_dir / (candidate + ext)
-                    if cand.is_file():
-                        image = cand
-                        break
-                if image:
-                    break
+            # the viewer keys slides by filename with spaces replaced by underscores
+            by_stem = {p.stem.replace(" ", "_"): p
+                       for p in data_dir.glob("*.ndpi")}
+            by_stem.update({p.stem.replace(" ", "_"): p
+                            for ext in (".svs", ".tif", ".tiff")
+                            for p in data_dir.glob(f"*{ext}")})
+            image = by_stem.get(stem)
             if image is None:
                 print(f"[{rd}] {stem}: no image, skipped", file=sys.stderr)
                 continue
